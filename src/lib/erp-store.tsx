@@ -750,7 +750,9 @@ export function findSchoolByCode(code: string): SchoolTenant | undefined {
 
 function isLiveSyncEnabled(hasInitialData: boolean): boolean {
   if (hasInitialData || typeof window === "undefined") return false;
-  if ((import.meta.env as { VITEST?: unknown }).VITEST) return false;
+  const forceTestSync = (globalThis as { __MERLIN_FORCE_LIVE_SYNC__?: boolean })
+    .__MERLIN_FORCE_LIVE_SYNC__;
+  if (!forceTestSync && (import.meta.env as { VITEST?: unknown }).VITEST) return false;
   const hasExplicitSyncBase = Boolean(
     (import.meta.env as { VITE_SYNC_API_BASE?: string }).VITE_SYNC_API_BASE?.trim(),
   );
@@ -878,6 +880,8 @@ export function ErpProvider({
         persistResetEpoch(envelope.resetEpoch);
       }
 
+      const syncBase = lastSyncedSnapshotRef.current;
+
       if (!envelope.data) {
         if (isNewReset) {
           const resetSnapshot = extractSharedSnapshot(DEFAULT_STATE);
@@ -893,6 +897,11 @@ export function ErpProvider({
         return;
       }
 
+      const normalizedServer = buildNormalizedFromSnapshot(DEFAULT_STATE, envelope.data);
+      const nextBaseSnapshot = extractSharedSnapshot(normalizedServer);
+      lastSyncedSnapshotRef.current = nextBaseSnapshot;
+      lastSyncedSharedJsonRef.current = stableStringify(nextBaseSnapshot);
+
       setState((prev) => {
         const fromServer = buildNormalizedFromSnapshot(prev, envelope.data!);
         const serverSnapshot = extractSharedSnapshot(fromServer);
@@ -903,7 +912,7 @@ export function ErpProvider({
           : options?.isInitial
             ? resolveConcurrentSnapshotMerge(null, serverSnapshot, prevSnapshot)
             : resolveConcurrentSnapshotMerge(
-                lastSyncedSnapshotRef.current,
+                syncBase,
                 serverSnapshot,
                 prevSnapshot,
               );
@@ -921,8 +930,6 @@ export function ErpProvider({
           }
         }
 
-        lastSyncedSnapshotRef.current = serverSnapshot;
-        lastSyncedSharedJsonRef.current = stableStringify(serverSnapshot);
         return {
           ...next,
           session: nextSession,
@@ -1088,8 +1095,11 @@ export function ErpProvider({
           persistResetEpoch(payload.resetEpoch);
         }
         if (payload.data) {
-          lastSyncedSnapshotRef.current = payload.data;
-          const mergedCanonical = stableStringify(extractSharedSnapshot(payload.data));
+          const normalizedServer = buildNormalizedFromSnapshot(DEFAULT_STATE, payload.data);
+          const nextBaseSnapshot = extractSharedSnapshot(normalizedServer);
+          const mergedCanonical = stableStringify(nextBaseSnapshot);
+          lastSyncedSnapshotRef.current = nextBaseSnapshot;
+          lastSyncedSharedJsonRef.current = mergedCanonical;
           if (!queuedPushRef.current && mergedCanonical !== job.json) {
             applyServerEnvelope(payload);
           }

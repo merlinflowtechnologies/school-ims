@@ -12,6 +12,13 @@ import { erpLiveSyncPlugin } from "./vite-erp-sync-plugin";
 
 export default defineConfig({
   plugins: [erpLiveSyncPlugin()],
+  vite: {
+    server: {
+      watch: {
+        ignored: ["**/android/**", "**/dist/**", "**/.output/**"],
+      },
+    },
+  },
   tanstackStart: {
     // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
     // nitro/vite builds from this

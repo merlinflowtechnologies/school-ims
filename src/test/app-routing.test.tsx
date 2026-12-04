@@ -1,4 +1,4 @@
-import { act, type ComponentType } from "react";
+import { act, StrictMode, type ComponentType } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { QueryClient } from "@tanstack/react-query";
 import { createRouter, rootRouteId } from "@tanstack/react-router";
@@ -675,6 +675,164 @@ describe("App routing & fresh Student-Teacher workflow", () => {
       });
       expect(noopRes.json.version).toBe(beforeVer);
     } finally {
+      try {
+        fs.unlinkSync(tmpFile);
+      } catch {
+        // ignore cleanup error
+      }
+    }
+  });
+
+  it("retains Lesson Planner entries across StrictMode renders and SSE updates without ping-pong", async () => {
+    const tmpFile = path.join(os.tmpdir(), `erp-strictmode-${Date.now()}.json`);
+    const middleware = createErpSyncMiddleware(tmpFile);
+
+    const runHttp = async (method: string, url: string, body?: unknown) => {
+      const req = new EventEmitter() as IncomingMessage;
+      req.method = method;
+      req.url = url;
+      let statusCode = 200;
+      let rawOut = "";
+      const res = {
+        setHeader: () => undefined,
+        get statusCode() {
+          return statusCode;
+        },
+        set statusCode(v: number) {
+          statusCode = v;
+        },
+        end: (chunk?: string) => {
+          if (chunk) rawOut += chunk;
+        },
+        write: (chunk: string) => {
+          rawOut += chunk;
+          return true;
+        },
+      } as unknown as ServerResponse;
+      const p = middleware(req, res);
+      if (body !== undefined) req.emit("data", Buffer.from(JSON.stringify(body)));
+      req.emit("end");
+      await p;
+      return new Response(rawOut || "{}", {
+        status: statusCode,
+        headers: { "Content-Type": "application/json" },
+      });
+    };
+
+    const origFetch = globalThis.fetch;
+    (globalThis as { __MERLIN_FORCE_LIVE_SYNC__?: boolean }).__MERLIN_FORCE_LIVE_SYNC__ = true;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const urlStr = typeof input === "string" ? input : input.toString();
+      if (urlStr.startsWith("/api/erp-sync")) {
+        return runHttp(
+          init?.method ?? "GET",
+          urlStr,
+          init?.body ? JSON.parse(String(init.body)) : undefined,
+        );
+      }
+      return origFetch(input, init);
+    }) as typeof fetch;
+
+    try {
+      function StrictLessonHarness() {
+        const { lessonPlans, leaves, addLessonPlan, hydrated } = useErp();
+        return (
+          <div>
+            <span data-testid="strict-meta">
+              {hydrated ? "ready" : "loading"}|{lessonPlans.length}|{lessonPlans[0]?.unit ?? "empty"}|
+              {leaves.length}
+            </span>
+            <button
+              type="button"
+              data-testid="strict-add-lp"
+              onClick={() =>
+                addLessonPlan({
+                  className: "Class X - A",
+                  subject: "Mathematics",
+                  term: "Term I",
+                  unit: "Unit 7: Coordinate Geometry",
+                  targetDate: "2026-12-10",
+                  dedicatedDays: 5,
+                })
+              }
+            >
+              Add LP
+            </button>
+          </div>
+        );
+      }
+
+      await act(async () => {
+        root.render(
+          <StrictMode>
+            <ErpProvider>
+              <StrictLessonHarness />
+            </ErpProvider>
+          </StrictMode>,
+        );
+        await new Promise((r) => setTimeout(r, 40));
+      });
+
+      await act(async () => {
+        (container.querySelector('[data-testid="strict-add-lp"]') as HTMLButtonElement).click();
+        await new Promise((r) => setTimeout(r, 60));
+      });
+
+      expect(container.querySelector('[data-testid="strict-meta"]')?.textContent).toBe(
+        "ready|1|Unit 7: Coordinate Geometry|0",
+      );
+
+      // Simulate another laptop posting a Student Leave while StrictMode polls & merges updates
+      const beforeRes = await runHttp("GET", "/api/erp-sync");
+      const beforeJson = (await beforeRes.json()) as {
+        version: number;
+        resetEpoch: number;
+        data: Record<string, unknown>;
+      };
+      await runHttp("POST", "/api/erp-sync", {
+        baseVersion: beforeJson.version,
+        resetEpoch: beforeJson.resetEpoch,
+        data: {
+          ...beforeJson.data,
+          leaves: [
+            {
+              id: "lv-remote",
+              applicant: "Rithish",
+              className: "Class X - A",
+              role: "Student",
+              type: "Medical Leave",
+              fromDate: "2026-12-10",
+              toDate: "2026-12-11",
+              reason: "Fever",
+              approvingAuthority: "Priya",
+              status: "Pending",
+              submittedAt: "Just now",
+            },
+          ],
+        },
+      });
+
+      // Trigger poll interval wait -> StrictMode double-updater must preserve lessonPlans + leave cleanly
+      await act(async () => {
+        window.dispatchEvent(new Event("focus"));
+        await new Promise((r) => setTimeout(r, 60));
+      });
+
+      expect(container.querySelector('[data-testid="strict-meta"]')?.textContent).toBe(
+        "ready|1|Unit 7: Coordinate Geometry|1",
+      );
+
+      const srvResp = await runHttp("GET", "/api/erp-sync");
+      const srvJson = (await srvResp.json()) as {
+        version: number;
+        data: { lessonPlans: Array<{ unit: string }>; leaves: Array<{ id: string }> };
+      };
+      expect(srvJson.version).toBeLessThanOrEqual(4);
+      expect(srvJson.data.lessonPlans.map((l) => l.unit)).toEqual(["Unit 7: Coordinate Geometry"]);
+      expect(srvJson.data.leaves.map((l) => l.id)).toEqual(["lv-remote"]);
+    } finally {
+      delete (globalThis as { __MERLIN_FORCE_LIVE_SYNC__?: boolean }).__MERLIN_FORCE_LIVE_SYNC__;
+      globalThis.fetch = origFetch;
       try {
         fs.unlinkSync(tmpFile);
       } catch {
