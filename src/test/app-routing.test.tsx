@@ -21,6 +21,7 @@ vi.mock("@tanstack/react-router", async () => {
 import { FacultyLeaveView } from "@/components/FacultyLeaveView";
 import { StudentMoreServices } from "@/components/StudentMoreServices";
 import { DEFAULT_STATE, ErpProvider, useErp } from "@/lib/erp-store";
+import { extractSharedSnapshot, resolveConcurrentSnapshotMerge } from "@/lib/live-sync";
 import {
   ENABLED_PORTAL_ROLES,
   getPortalRouteForRole,
@@ -333,5 +334,41 @@ describe("App routing & fresh Student-Teacher workflow", () => {
       );
     });
     expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it("extracts shared sync fields without leaking device sessions and unions concurrent profile writes", () => {
+    const snap = extractSharedSnapshot({
+      ...DEFAULT_STATE,
+      session: {
+        schoolCode: "MERLIN01",
+        role: "faculty",
+        userId: "T101",
+        userName: "Priya Sharma",
+        activeChildId: "",
+      },
+      students: [{ id: "stu-1", name: "Rahul Kumar" }],
+    });
+    expect("session" in snap).toBe(false);
+    expect("facultyProfile" in snap).toBe(false);
+    expect(snap.students).toEqual([{ id: "stu-1", name: "Rahul Kumar" }]);
+
+    // Laptop B wrote Student while Laptop A still had baseVersion 0 and created Teacher concurrently
+    const merged = resolveConcurrentSnapshotMerge(
+      { students: [{ id: "stu-1", name: "Rahul Kumar" }], staff: [], leaves: [] },
+      { students: [], staff: [{ id: "stf-1", name: "Priya Sharma" }], leaves: [] },
+      0,
+      1,
+    );
+    expect(merged.students).toHaveLength(1);
+    expect(merged.staff).toHaveLength(1);
+
+    // Sequential approval (baseVersion === serverVersion) preserves authoritative update
+    const approved = resolveConcurrentSnapshotMerge(
+      { leaves: [{ id: "lv-1", status: "Pending" }] },
+      { leaves: [{ id: "lv-1", status: "Approved" }] },
+      1,
+      1,
+    );
+    expect(approved.leaves).toEqual([{ id: "lv-1", status: "Approved" }]);
   });
 });

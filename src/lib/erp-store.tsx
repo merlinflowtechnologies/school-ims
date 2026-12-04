@@ -1,6 +1,20 @@
-import { createContext, useContext, useEffect, useState, type Context, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type Context,
+  type ReactNode,
+} from "react";
 import { getAttendanceTermForDate } from "./attendance-utils";
 import { verifyCampusGeofence } from "./biometric-geo";
+import {
+  extractSharedSnapshot,
+  type LiveSyncServerEnvelope,
+  type SharedErpSnapshot,
+} from "./live-sync";
 import {
   buildInitialAttendanceBatches,
   buildInitialFaMarks,
@@ -680,6 +694,82 @@ export function findSchoolByCode(code: string): SchoolTenant | undefined {
   return SCHOOL_TENANTS.find((s) => s.code === normalized);
 }
 
+function isLiveSyncEnabled(hasInitialData: boolean): boolean {
+  if (hasInitialData || typeof window === "undefined") return false;
+  if ((import.meta.env as { VITEST?: unknown }).VITEST) return false;
+  if (!window.location.protocol.startsWith("http")) return false;
+  const cap = (window as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
+  return !cap?.isNativePlatform?.();
+}
+
+function buildNormalizedFromSnapshot(
+  prev: ErpDataState,
+  incoming: SharedErpSnapshot,
+): ErpDataState {
+  const nextStudents = Array.isArray(incoming.students)
+    ? normalizeStudentProfiles(incoming.students as StudentProfile[])
+    : prev.students;
+  const normalizedAttendance = Array.isArray(incoming.attendance)
+    ? (incoming.attendance as DailyAttendanceEntry[]).map((entry) => ({
+        ...entry,
+        term: entry.term ?? getAttendanceTermForDate(entry.date),
+      }))
+    : prev.attendance;
+  const nextResults = Array.isArray(incoming.results)
+    ? (incoming.results as ExamResult[])
+    : prev.results;
+  const nextHomework = Array.isArray(incoming.homework)
+    ? normalizeHomeworkList(incoming.homework as HomeworkItem[])
+    : prev.homework;
+  const nextLeaves = Array.isArray(incoming.leaves)
+    ? normalizeLeaves(incoming.leaves as LeaveRequestItem[])
+    : prev.leaves;
+  const mergedMaterials = (incoming.studyMaterials ?? incoming.materials) as
+    | StudyMaterial[]
+    | undefined;
+  const nextMaterials = Array.isArray(mergedMaterials) ? mergedMaterials : prev.materials;
+  const nextNotices = Array.isArray(incoming.notices)
+    ? normalizeNotices(incoming.notices as NoticeItem[])
+    : prev.notices;
+  const nextStaff = Array.isArray(incoming.staff)
+    ? (incoming.staff as StaffMember[]).map((s) => ({
+        ...s,
+        isClassTeacher: s.isClassTeacher ?? false,
+        teachingSubjects: s.teachingSubjects ?? (s.subject ? [s.subject] : []),
+      }))
+    : prev.staff;
+
+  const matchedTeacher =
+    prev.session?.role === "faculty"
+      ? nextStaff.find(
+          (s) => s.empId === prev.session?.userId || s.name === prev.facultyProfile.name,
+        )
+      : null;
+
+  return {
+    ...prev,
+    ...(incoming as Partial<ErpDataState>),
+    students: nextStudents,
+    attendance: normalizedAttendance,
+    results: nextResults,
+    homework: nextHomework,
+    leaves: nextLeaves,
+    materials: nextMaterials,
+    studyMaterials: nextMaterials,
+    notices: nextNotices,
+    staff: nextStaff,
+    studentSettings: {
+      ...DEFAULT_STUDENT_SETTINGS,
+      ...((incoming.studentSettings as Partial<StudentSettings> | undefined) ?? {}),
+    },
+    facultySettings: {
+      ...prev.facultySettings,
+      ...((incoming.facultySettings as Partial<FacultySettings> | undefined) ?? {}),
+    },
+    facultyProfile: matchedTeacher ? buildFacultyProfileFromStaff(matchedTeacher) : prev.facultyProfile,
+  };
+}
+
 export function ErpProvider({
   children,
   initialData,
@@ -688,133 +778,75 @@ export function ErpProvider({
   initialData?: ErpDataState;
 }) {
   const baseState = initialData ?? DEFAULT_STATE;
+  const syncEnabled = isLiveSyncEnabled(Boolean(initialData));
   const [state, setState] = useState<ErpDataState>(baseState);
   const [viewport, setViewportState] = useState<ViewportPreset>("phone");
   const [hydrated, setHydrated] = useState(false);
 
+  const serverVersionRef = useRef<number>(0);
+  const resetEpochRef = useRef<number>(0);
+  const lastSyncedSharedJsonRef = useRef<string>(
+    JSON.stringify(extractSharedSnapshot(baseState)),
+  );
+  const pushInFlightRef = useRef<boolean>(false);
+  const queuedPushRef = useRef<{ json: string; data: SharedErpSnapshot } | null>(null);
+
   const viewMode: ViewMode = viewport === "desktop" ? "desktop" : "mobile";
 
+  const applyServerEnvelope = useCallback(
+    (envelope: LiveSyncServerEnvelope) => {
+      serverVersionRef.current = envelope.version;
+      if (envelope.resetEpoch > resetEpochRef.current) {
+        resetEpochRef.current = envelope.resetEpoch;
+        if (!envelope.data) {
+          const resetJson = JSON.stringify(extractSharedSnapshot(DEFAULT_STATE));
+          lastSyncedSharedJsonRef.current = resetJson;
+          setState(DEFAULT_STATE);
+          try {
+            window.localStorage.removeItem(STORAGE_KEY);
+          } catch {
+            // ignore storage errors
+          }
+          return;
+        }
+      }
+      if (!envelope.data) return;
+      setState((prev) => {
+        const next = buildNormalizedFromSnapshot(prev, envelope.data!);
+        lastSyncedSharedJsonRef.current = JSON.stringify(extractSharedSnapshot(next));
+        return next;
+      });
+    },
+    [],
+  );
+
   useEffect(() => {
+    let localLoaded: ErpDataState = baseState;
     try {
       const currentRaw = window.localStorage.getItem(STORAGE_KEY);
       if (currentRaw) {
         const parsed = JSON.parse(currentRaw) as Partial<ErpDataState>;
-        const nextStudents = Array.isArray(parsed.students)
-          ? normalizeStudentProfiles(parsed.students)
-          : baseState.students;
-        const normalizedAttendance = Array.isArray(parsed.attendance)
-          ? parsed.attendance.map((entry) => ({
-              ...entry,
-              term: entry.term ?? getAttendanceTermForDate(entry.date),
-            }))
-          : baseState.attendance;
-        const nextResults = Array.isArray(parsed.results) ? parsed.results : baseState.results;
-        const nextHomework = Array.isArray(parsed.homework)
-          ? normalizeHomeworkList(parsed.homework)
-          : baseState.homework;
-        const nextLeaves = Array.isArray(parsed.leaves)
-          ? normalizeLeaves(parsed.leaves)
-          : baseState.leaves;
-        const mergedMaterials = parsed.studyMaterials ?? parsed.materials;
-        const nextMaterials = Array.isArray(mergedMaterials)
-          ? mergedMaterials
-          : baseState.materials;
-        const nextLibraryBooks = Array.isArray(parsed.libraryBooks)
-          ? parsed.libraryBooks
-          : baseState.libraryBooks;
-        const nextDoubts = Array.isArray(parsed.doubts) ? parsed.doubts : baseState.doubts;
-        const nextQuizQuestions =
-          Array.isArray(parsed.quizQuestions) && parsed.quizQuestions.length > 0
-            ? parsed.quizQuestions
-            : baseState.quizQuestions;
-        const nextQuizAttempts = Array.isArray(parsed.quizAttempts)
-          ? parsed.quizAttempts
-          : baseState.quizAttempts;
-        const nextTeacherFeedbacks = Array.isArray(parsed.teacherFeedbacks)
-          ? parsed.teacherFeedbacks
-          : baseState.teacherFeedbacks;
-        const nextGrievances = Array.isArray(parsed.grievances)
-          ? parsed.grievances
-          : baseState.grievances;
-        const nextNotices = Array.isArray(parsed.notices)
-          ? normalizeNotices(parsed.notices)
-          : baseState.notices;
-        const nextAssignments = Array.isArray(parsed.assignments)
-          ? parsed.assignments
-          : baseState.assignments;
-        const nextNotifications = Array.isArray(parsed.notifications)
-          ? parsed.notifications
-          : baseState.notifications;
-        const nextStudentSettings: StudentSettings = {
-          ...DEFAULT_STUDENT_SETTINGS,
-          ...(parsed.studentSettings ?? {}),
-        };
-        setState((prev) => ({
-          ...prev,
-          ...parsed,
+        const nextState = buildNormalizedFromSnapshot(baseState, parsed as SharedErpSnapshot);
+        localLoaded = {
+          ...nextState,
           session:
-            parsed.session && isPortalRoleEnabled(parsed.session.role)
-              ? parsed.session
-              : null,
-          students: nextStudents,
-          attendance: normalizedAttendance,
-          results: nextResults,
-          homework: nextHomework,
-          leaves: nextLeaves,
-          materials: nextMaterials,
-          studyMaterials: nextMaterials,
-          libraryBooks: nextLibraryBooks,
-          doubts: nextDoubts,
-          quizQuestions: nextQuizQuestions,
-          quizAttempts: nextQuizAttempts,
-          teacherFeedbacks: nextTeacherFeedbacks,
-          grievances: nextGrievances,
-          notices: nextNotices,
-          assignments: nextAssignments,
-          notifications: nextNotifications,
-          studentSettings: nextStudentSettings,
-          attendanceBatches: parsed.attendanceBatches ?? prev.attendanceBatches,
-          attendanceEditLogs: parsed.attendanceEditLogs ?? prev.attendanceEditLogs,
-          attendanceEditRequests: parsed.attendanceEditRequests ?? prev.attendanceEditRequests,
-          faMarks: parsed.faMarks ?? prev.faMarks,
-          behavior: (parsed.behavior ?? prev.behavior).map((b) => ({
-            ...b,
-            performanceCategory: b.performanceCategory ?? "Classroom Conduct",
-            rating: b.rating ?? (b.type === "Positive" ? 5 : 3),
+            parsed.session && isPortalRoleEnabled(parsed.session.role) ? parsed.session : null,
+          facultyProfile: parsed.facultyProfile ?? nextState.facultyProfile,
+          assignmentSubmissions: (
+            parsed.assignmentSubmissions ?? nextState.assignmentSubmissions
+          ).map((sub) => ({
+            ...sub,
+            submittedDate: sub.submittedDate ?? getLocalTodayIso(),
           })),
-          lessonPlans: parsed.lessonPlans ?? prev.lessonPlans,
-          onlineClasses: parsed.onlineClasses ?? prev.onlineClasses,
-          facultyProfile: parsed.facultyProfile ?? prev.facultyProfile,
-          quizzes: parsed.quizzes ?? prev.quizzes,
-          facultyQuizAttempts: parsed.facultyQuizAttempts ?? prev.facultyQuizAttempts,
-          biometricRecords: parsed.biometricRecords ?? prev.biometricRecords,
-          salaryRecords: parsed.salaryRecords ?? prev.salaryRecords,
-          hallTickets: parsed.hallTickets ?? prev.hallTickets,
-          academicCalendar: parsed.academicCalendar ?? prev.academicCalendar,
-          substitutions: parsed.substitutions ?? prev.substitutions,
-          supportTickets: parsed.supportTickets ?? prev.supportTickets,
-          facultySettings: parsed.facultySettings
-            ? { ...prev.facultySettings, ...parsed.facultySettings }
-            : prev.facultySettings,
-          staff: (parsed.staff ?? prev.staff).map((s) => ({
-            ...s,
-            isClassTeacher: s.isClassTeacher ?? false,
-            teachingSubjects: s.teachingSubjects ?? (s.subject ? [s.subject] : []),
-          })),
-          assignmentSubmissions: (parsed.assignmentSubmissions ?? prev.assignmentSubmissions).map(
-            (sub) => ({
-              ...sub,
-              submittedDate: sub.submittedDate ?? getLocalTodayIso(),
-            }),
-          ),
-          messages: (parsed.messages ?? prev.messages).map((thread) => ({
+          messages: (parsed.messages ?? nextState.messages).map((thread) => ({
             ...thread,
             messages: thread.messages.map((msg, idx) => ({
               ...msg,
               id: msg.id ?? `${thread.id}-msg-${idx}`,
             })),
           })),
-        }));
+        };
+        setState(localLoaded);
       }
       const savedViewport = window.localStorage.getItem(VIEWPORT_KEY);
       if (savedViewport === "android" || savedViewport === "phone" || savedViewport === "desktop") {
@@ -822,10 +854,66 @@ export function ErpProvider({
       }
     } catch {
       // ignore corrupted storage
-    } finally {
-      setHydrated(true);
     }
-  }, []);
+
+    if (!syncEnabled) {
+      setHydrated(true);
+      return;
+    }
+
+    let cancelled = false;
+    const syncInitial = async () => {
+      try {
+        const resp = await fetch("/api/erp-sync", { cache: "no-store" });
+        if (!resp.ok || cancelled) return;
+        const envelope = (await resp.json()) as LiveSyncServerEnvelope;
+        if (cancelled) return;
+        serverVersionRef.current = envelope.version;
+        resetEpochRef.current = envelope.resetEpoch;
+        if (envelope.data) {
+          applyServerEnvelope(envelope);
+        } else {
+          const hasLocalRecords =
+            localLoaded.students.length > 0 ||
+            localLoaded.staff.length > 0 ||
+            localLoaded.leaves.length > 0 ||
+            localLoaded.notices.length > 0 ||
+            localLoaded.homework.length > 0 ||
+            localLoaded.attendance.length > 0 ||
+            localLoaded.results.length > 0;
+          if (hasLocalRecords) {
+            const snapshot = extractSharedSnapshot(localLoaded);
+            lastSyncedSharedJsonRef.current = JSON.stringify(snapshot);
+            const pushResp = await fetch("/api/erp-sync", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                baseVersion: envelope.version,
+                resetEpoch: envelope.resetEpoch,
+                data: snapshot,
+              }),
+            });
+            if (pushResp.ok && !cancelled) {
+              const saved = (await pushResp.json()) as LiveSyncServerEnvelope;
+              serverVersionRef.current = saved.version;
+              resetEpochRef.current = saved.resetEpoch;
+            }
+          } else {
+            lastSyncedSharedJsonRef.current = JSON.stringify(extractSharedSnapshot(localLoaded));
+          }
+        }
+      } catch {
+        // Offline / standalone fallback works seamlessly via localStorage
+      } finally {
+        if (!cancelled) setHydrated(true);
+      }
+    };
+    void syncInitial();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [applyServerEnvelope, baseState, syncEnabled]);
 
   useEffect(() => {
     document.documentElement.setAttribute("data-view-mode", viewMode);
@@ -844,6 +932,50 @@ export function ErpProvider({
     setViewport(mode === "desktop" ? "desktop" : "phone");
   };
 
+  const flushSyncQueue = useCallback(() => {
+    if (pushInFlightRef.current || !queuedPushRef.current) return;
+    const job = queuedPushRef.current;
+    queuedPushRef.current = null;
+    pushInFlightRef.current = true;
+    lastSyncedSharedJsonRef.current = job.json;
+
+    void fetch("/api/erp-sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        baseVersion: serverVersionRef.current,
+        resetEpoch: resetEpochRef.current,
+        data: job.data,
+      }),
+    })
+      .then(async (resp) => {
+        if (!resp.ok) return;
+        const payload = (await resp.json()) as LiveSyncServerEnvelope & { staleReset?: boolean };
+        if (payload.staleReset) {
+          queuedPushRef.current = null;
+          applyServerEnvelope(payload);
+          return;
+        }
+        serverVersionRef.current = payload.version;
+        resetEpochRef.current = payload.resetEpoch;
+        if (payload.data && !queuedPushRef.current) {
+          const mergedJson = JSON.stringify(payload.data);
+          if (mergedJson !== job.json) {
+            applyServerEnvelope(payload);
+          }
+        }
+      })
+      .catch(() => {
+        // Offline fallback retains localStorage state
+      })
+      .finally(() => {
+        pushInFlightRef.current = false;
+        if (queuedPushRef.current) {
+          flushSyncQueue();
+        }
+      });
+  }, [applyServerEnvelope]);
+
   useEffect(() => {
     if (!hydrated) return;
     try {
@@ -851,7 +983,53 @@ export function ErpProvider({
     } catch {
       // ignore quota errors
     }
-  }, [state, hydrated]);
+
+    if (!syncEnabled) return;
+    const shared = extractSharedSnapshot(state);
+    const sharedJson = JSON.stringify(shared);
+    if (sharedJson === lastSyncedSharedJsonRef.current) return;
+
+    queuedPushRef.current = { json: sharedJson, data: shared };
+    flushSyncQueue();
+  }, [state, hydrated, syncEnabled, flushSyncQueue]);
+
+  useEffect(() => {
+    if (!hydrated || !syncEnabled) return;
+    let active = true;
+
+    const pollNow = async () => {
+      if (!active || pushInFlightRef.current) return;
+      try {
+        const resp = await fetch(`/api/erp-sync?since=${serverVersionRef.current}`, {
+          cache: "no-store",
+        });
+        if (!resp.ok || !active) return;
+        const payload = (await resp.json()) as LiveSyncServerEnvelope & { unchanged?: boolean };
+        if (!active || payload.unchanged) return;
+        if (payload.version !== serverVersionRef.current) {
+          applyServerEnvelope(payload);
+        }
+      } catch {
+        // ignore transient poll errors
+      }
+    };
+
+    const timer = window.setInterval(() => {
+      void pollNow();
+    }, 1200);
+    const handleFocus = () => {
+      void pollNow();
+    };
+    window.addEventListener("focus", handleFocus);
+    document.addEventListener("visibilitychange", handleFocus);
+
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", handleFocus);
+      document.removeEventListener("visibilitychange", handleFocus);
+    };
+  }, [hydrated, syncEnabled, applyServerEnvelope]);
 
   const school = findSchoolByCode(state.session?.schoolCode ?? "MERLIN01") ?? SCHOOL_TENANTS[0]!;
 
@@ -1026,11 +1204,25 @@ export function ErpProvider({
   };
 
   const clearAllData = () => {
+    const emptyJson = JSON.stringify(extractSharedSnapshot(DEFAULT_STATE));
+    lastSyncedSharedJsonRef.current = emptyJson;
     setState(DEFAULT_STATE);
     try {
       window.localStorage.removeItem(STORAGE_KEY);
     } catch {
       // ignore storage errors
+    }
+    if (syncEnabled) {
+      void fetch("/api/erp-sync", { method: "DELETE" })
+        .then(async (resp) => {
+          if (!resp.ok) return;
+          const envelope = (await resp.json()) as LiveSyncServerEnvelope;
+          serverVersionRef.current = envelope.version;
+          resetEpochRef.current = envelope.resetEpoch;
+        })
+        .catch(() => {
+          // ignore offline clear errors
+        });
     }
   };
 
