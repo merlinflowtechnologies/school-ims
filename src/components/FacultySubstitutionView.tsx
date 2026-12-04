@@ -1,8 +1,9 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   ArrowLeftRight,
   CalendarClock,
   CheckCircle2,
+  Plus,
   RefreshCw,
   Users,
   XCircle,
@@ -11,16 +12,23 @@ import { toast } from "sonner";
 import { getLocalTodayIso } from "@/lib/erp-seed";
 import type { SubstitutionRecord } from "@/lib/erp-services-data";
 import { useErp } from "@/lib/erp-store";
+import type { TimetableSlot } from "@/lib/erp-types";
 import { cn } from "@/lib/utils";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
+
+const CUSTOM_COVER_VALUE = "__custom__";
+const PERIOD_DAYS: TimetableSlot["day"][] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 export function FacultySubstitutionView() {
   const {
     facultyAccess,
     staff,
+    students,
     timetable,
     substitutions: rawSubstitutions,
+    addTimetableSlot,
+    generateTeacherTimetable,
     createSubstitution,
     updateSubstitution,
   } = useErp();
@@ -42,25 +50,54 @@ export function FacultySubstitutionView() {
     return mine.length > 0 ? mine : timetable;
   }, [facultyAccess.facultyName, timetable]);
 
+  const autoSeededForRef = useRef<string>("");
+  useEffect(() => {
+    const name = facultyAccess.facultyName.trim();
+    if (!name || mySlots.length > 0 || autoSeededForRef.current === name) return;
+    if (!staff.some((s) => s.name === name)) return;
+    autoSeededForRef.current = name;
+    generateTeacherTimetable(name);
+  }, [facultyAccess.facultyName, generateTeacherTimetable, mySlots.length, staff]);
+
   const [subDate, setSubDate] = useState<string>(getLocalTodayIso());
   const [mode, setMode] = useState<SubstitutionRecord["mode"]>("Substitute");
   const [selectedSlotId, setSelectedSlotId] = useState<string>(mySlots[0]?.id ?? "");
   const [substituteTeacher, setSubstituteTeacher] = useState<string>(
     colleagueTeachers.find((s) => s.status === "Present")?.name ??
       colleagueTeachers[0]?.name ??
-      "Aravind Kumar",
+      CUSTOM_COVER_VALUE,
   );
+  const [customCoverTeacher, setCustomCoverTeacher] = useState<string>("");
   const [exchangeSlotId, setExchangeSlotId] = useState<string>("");
   const [reason, setReason] = useState<string>("");
+
+  const [showAddPeriod, setShowAddPeriod] = useState(false);
+  const [newPeriodDay, setNewPeriodDay] = useState<TimetableSlot["day"]>("Mon");
+  const [newPeriodTime, setNewPeriodTime] = useState("09:00 – 09:50 AM");
+  const [newPeriodClass, setNewPeriodClass] = useState(
+    facultyAccess.classTeacherOf ?? students[0]?.className ?? "Class X - A",
+  );
+  const [newPeriodSubject, setNewPeriodSubject] = useState(
+    facultyAccess.teachingSubjects[0] ?? "Mathematics",
+  );
+  const [newPeriodRoom, setNewPeriodRoom] = useState("Room 201");
 
   // Concerned faculty visibility filter
   const [concernedViewTeacher, setConcernedViewTeacher] = useState<string>("ALL");
 
   const effectiveSlotId = mySlots.find((s) => s.id === selectedSlotId)?.id ?? mySlots[0]?.id ?? "";
 
+  const isCustomCover =
+    colleagueTeachers.length === 0 || substituteTeacher === CUSTOM_COVER_VALUE;
+  const selectedColleague =
+    colleagueTeachers.find((s) => s.name === substituteTeacher)?.name ??
+    colleagueTeachers[0]?.name ??
+    "";
+  const resolvedCoverTeacher = isCustomCover ? customCoverTeacher.trim() : selectedColleague;
+
   const exchangeCandidates = useMemo(
-    () => timetable.filter((s) => s.teacher === substituteTeacher),
-    [substituteTeacher, timetable],
+    () => timetable.filter((s) => s.teacher === resolvedCoverTeacher),
+    [resolvedCoverTeacher, timetable],
   );
 
   const effectiveExchangeSlotId =
@@ -75,14 +112,33 @@ export function FacultySubstitutionView() {
     );
   }, [concernedViewTeacher, substitutions]);
 
+  const handleAddPeriod = () => {
+    if (!newPeriodTime.trim() || !newPeriodClass.trim() || !newPeriodSubject.trim()) {
+      toast.error("Please fill Day, Time, Class, and Subject for the period.");
+      return;
+    }
+    const created = addTimetableSlot({
+      day: newPeriodDay,
+      time: newPeriodTime.trim(),
+      className: newPeriodClass.trim(),
+      subject: newPeriodSubject.trim(),
+      room: newPeriodRoom.trim() || "Room 201",
+      teacher: facultyAccess.facultyName || "Subject Teacher",
+      tone: "sky",
+    });
+    setSelectedSlotId(created.id);
+    setShowAddPeriod(false);
+    toast.success(`Added period: ${created.day} ${created.time} • ${created.className}`);
+  };
+
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (!effectiveSlotId) {
-      toast.error("Please choose a scheduled period.");
+      toast.error("Please add or select a scheduled period.");
       return;
     }
-    if (!substituteTeacher) {
-      toast.error("Please select an available colleague.");
+    if (!resolvedCoverTeacher) {
+      toast.error("Please choose or enter a covering faculty name.");
       return;
     }
     if (!reason.trim()) {
@@ -93,7 +149,7 @@ export function FacultySubstitutionView() {
     createSubstitution({
       date: subDate,
       slotId: effectiveSlotId,
-      substituteTeacher,
+      substituteTeacher: resolvedCoverTeacher,
       mode,
       ...(mode === "Period Exchange" && effectiveExchangeSlotId
         ? { exchangeSlotId: effectiveExchangeSlotId }
@@ -101,10 +157,11 @@ export function FacultySubstitutionView() {
       reason: reason.trim(),
     });
     setReason("");
+    setCustomCoverTeacher("");
     toast.success(
       mode === "Period Exchange"
-        ? `Period exchange updated and visible to ${substituteTeacher}`
-        : `Substitution scheduled with ${substituteTeacher}`,
+        ? `Period exchange updated and visible to ${resolvedCoverTeacher}`
+        : `Substitution scheduled with ${resolvedCoverTeacher}`,
     );
   };
 
@@ -185,10 +242,20 @@ export function FacultySubstitutionView() {
             </div>
           </div>
 
-          <div>
-            <label htmlFor="sub-slot" className="mb-1 block text-xs font-semibold">
-              My Scheduled Period
-            </label>
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="sub-slot" className="block text-xs font-semibold">
+                My Scheduled Period
+              </label>
+              <button
+                type="button"
+                onClick={() => setShowAddPeriod((v) => !v)}
+                className="inline-flex items-center gap-1 text-[11px] font-bold text-primary hover:underline"
+              >
+                <Plus className="h-3 w-3" />
+                {showAddPeriod ? "Close" : "Add Period"}
+              </button>
+            </div>
             <select
               id="sub-slot"
               aria-label="Select my scheduled period"
@@ -196,37 +263,106 @@ export function FacultySubstitutionView() {
               onChange={(e) => setSelectedSlotId(e.target.value)}
               className="flex h-10 w-full rounded-xl border border-input bg-background px-2.5 text-xs font-semibold"
             >
-              {mySlots.map((slot) => (
-                <option key={slot.id} value={slot.id}>
-                  {slot.day} {slot.time} • {slot.className} ({slot.subject})
-                </option>
-              ))}
+              {mySlots.length === 0 ? (
+                <option value="">No periods scheduled yet — click Add Period</option>
+              ) : (
+                mySlots.map((slot) => (
+                  <option key={slot.id} value={slot.id}>
+                    {slot.day} {slot.time} • {slot.className} ({slot.subject})
+                  </option>
+                ))
+              )}
             </select>
+
+            {showAddPeriod && (
+              <div className="rounded-xl border border-border bg-secondary/35 p-3 space-y-2">
+                <p className="text-[11px] font-bold text-foreground">Quick-Add Scheduled Period</p>
+                <div className="grid grid-cols-2 gap-2">
+                  <select
+                    aria-label="New period day"
+                    value={newPeriodDay}
+                    onChange={(e) => setNewPeriodDay(e.target.value as TimetableSlot["day"])}
+                    className="h-9 rounded-lg border border-input bg-background px-2 text-xs font-semibold"
+                  >
+                    {PERIOD_DAYS.map((d) => (
+                      <option key={d} value={d}>
+                        {d}
+                      </option>
+                    ))}
+                  </select>
+                  <Input
+                    aria-label="New period time"
+                    value={newPeriodTime}
+                    onChange={(e) => setNewPeriodTime(e.target.value)}
+                    placeholder="09:00 – 09:50 AM"
+                    className="h-9 text-xs"
+                  />
+                  <Input
+                    aria-label="New period class"
+                    value={newPeriodClass}
+                    onChange={(e) => setNewPeriodClass(e.target.value)}
+                    placeholder="Class X - A"
+                    className="h-9 text-xs"
+                  />
+                  <Input
+                    aria-label="New period subject"
+                    value={newPeriodSubject}
+                    onChange={(e) => setNewPeriodSubject(e.target.value)}
+                    placeholder="Mathematics"
+                    className="h-9 text-xs"
+                  />
+                </div>
+                <div className="flex items-center gap-2">
+                  <Input
+                    aria-label="New period room"
+                    value={newPeriodRoom}
+                    onChange={(e) => setNewPeriodRoom(e.target.value)}
+                    placeholder="Room 201"
+                    className="h-9 flex-1 text-xs"
+                  />
+                  <Button type="button" size="sm" onClick={handleAddPeriod}>
+                    Save Period
+                  </Button>
+                </div>
+              </div>
+            )}
           </div>
 
-          <div>
-            <label htmlFor="sub-teacher" className="mb-1 block text-xs font-semibold">
+          <div className="space-y-2">
+            <label htmlFor="sub-teacher" className="block text-xs font-semibold">
               {mode === "Period Exchange" ? "Exchange With Faculty" : "Covering Faculty"}
             </label>
-            <select
-              id="sub-teacher"
-              aria-label="Select covering faculty"
-              value={substituteTeacher}
-              onChange={(e) => setSubstituteTeacher(e.target.value)}
-              className="flex h-10 w-full rounded-xl border border-input bg-background px-2.5 text-xs font-semibold"
-            >
-              {colleagueTeachers.map((t) => (
-                <option key={t.id} value={t.name}>
-                  {t.name} — {t.subject} ({t.status === "Present" ? "Available" : "On Leave"})
-                </option>
-              ))}
-            </select>
+            {colleagueTeachers.length > 0 && (
+              <select
+                id="sub-teacher"
+                aria-label="Select covering faculty"
+                value={colleagueTeachers.some((t) => t.name === substituteTeacher) ? substituteTeacher : CUSTOM_COVER_VALUE}
+                onChange={(e) => setSubstituteTeacher(e.target.value)}
+                className="flex h-10 w-full rounded-xl border border-input bg-background px-2.5 text-xs font-semibold"
+              >
+                {colleagueTeachers.map((t) => (
+                  <option key={t.id} value={t.name}>
+                    {t.name} — {t.subject} ({t.status === "Present" ? "Available" : "On Leave"})
+                  </option>
+                ))}
+                <option value={CUSTOM_COVER_VALUE}>Other / Custom Covering Teacher...</option>
+              </select>
+            )}
+            {isCustomCover && (
+              <Input
+                id={colleagueTeachers.length === 0 ? "sub-teacher" : undefined}
+                aria-label="Enter covering faculty name"
+                value={customCoverTeacher}
+                onChange={(e) => setCustomCoverTeacher(e.target.value)}
+                placeholder="Enter colleague or substitute faculty name"
+              />
+            )}
           </div>
 
           {mode === "Period Exchange" && (
             <div>
               <label htmlFor="sub-exchange-slot" className="mb-1 block text-xs font-semibold">
-                {substituteTeacher}&apos;s Period to Swap
+                {resolvedCoverTeacher || "Colleague"}&apos;s Period to Swap
               </label>
               <select
                 id="sub-exchange-slot"

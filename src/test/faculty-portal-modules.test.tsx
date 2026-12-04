@@ -14,7 +14,7 @@ import { FacultySettingsView } from "@/components/FacultySettingsView";
 import { FacultySubstitutionView } from "@/components/FacultySubstitutionView";
 import { StudentMoreServices } from "@/components/StudentMoreServices";
 import { INITIAL_STUDENTS } from "@/lib/erp-seed";
-import { DEMO_SEED_STATE, ErpProvider, useErp } from "@/lib/erp-store";
+import { DEFAULT_STATE, DEMO_SEED_STATE, ErpProvider, useErp } from "@/lib/erp-store";
 import { Route as FacultyRoute } from "@/routes/faculty";
 import { Route as StudentRoute } from "@/routes/student";
 
@@ -380,5 +380,79 @@ describe("Faculty Dashboard – New Modules, Settings Replacement & Class Teache
       saveSettingsBtn.click();
     });
     expect(container.textContent).toContain("Mon - Fri, 04:00 PM - 05:00 PM");
+  });
+
+  it("auto-populates scheduled periods for a fresh single-teacher setup in Substitution Management", () => {
+    const freshSingleTeacherState = {
+      ...DEFAULT_STATE,
+      staff: [
+        {
+          id: "stf-1",
+          empId: "T101",
+          name: "Priya",
+          subject: "Mathematics",
+          category: "Teaching" as const,
+          phone: "",
+          email: "priya@merlinflow.edu.in",
+          status: "Present" as const,
+          isClassTeacher: true,
+          classTeacherOf: "Class X - A",
+          teachingSubjects: ["Mathematics"],
+        },
+      ],
+      facultyProfile: {
+        ...DEFAULT_STATE.facultyProfile,
+        empId: "T101",
+        name: "Priya",
+        designation: "Class Teacher",
+        department: "Teaching",
+        classTeacherOf: "Class X - A",
+        subjectsTaught: "Mathematics",
+      },
+      session: {
+        schoolCode: "MERLIN01",
+        role: "faculty" as const,
+        userId: "T101",
+        userName: "Priya",
+        activeChildId: "",
+      },
+    };
+
+    act(() => {
+      root.render(
+        <ErpProvider initialData={freshSingleTeacherState}>
+          <FacultySubstitutionView />
+        </ErpProvider>,
+      );
+    });
+
+    const slotSelect = container.querySelector(
+      'select[aria-label="Select my scheduled period"]',
+    ) as HTMLSelectElement;
+    expect(slotSelect.options.length).toBeGreaterThanOrEqual(6);
+    expect(slotSelect.value).not.toBe("");
+    expect(slotSelect.options[0]?.textContent).toContain("Class X - A (Mathematics)");
+
+    // With only 1 teacher in staff, custom covering faculty input is available
+    const coverInput = container.querySelector(
+      'input[aria-label="Enter covering faculty name"]',
+    ) as HTMLInputElement;
+    const reasonInput = container.querySelector(
+      'input[aria-label="Substitution Reason"]',
+    ) as HTMLInputElement;
+    act(() => {
+      setInputValue(coverInput, "Ramesh Verma");
+      setInputValue(reasonInput, "Attending parent orientation");
+    });
+
+    const submitBtn = Array.from(container.querySelectorAll("button")).find((b) =>
+      b.textContent?.includes("Update Substitution Schedule"),
+    ) as HTMLButtonElement;
+    act(() => {
+      submitBtn.click();
+    });
+
+    expect(container.textContent).toContain("Covering: Ramesh Verma");
+    expect(container.textContent).toContain("Attending parent orientation");
   });
 });

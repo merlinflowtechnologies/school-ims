@@ -265,6 +265,44 @@ function buildFacultyProfileFromStaff(member: StaffMember): FacultyProfile {
   };
 }
 
+const DEFAULT_PERIOD_TEMPLATES: Array<{
+  day: TimetableSlot["day"];
+  time: string;
+  room: string;
+  tone: TimetableSlot["tone"];
+}> = [
+  { day: "Mon", time: "09:00 – 09:50 AM", room: "Room 201", tone: "sky" },
+  { day: "Tue", time: "10:00 – 10:50 AM", room: "Room 201", tone: "mint" },
+  { day: "Wed", time: "09:00 – 09:50 AM", room: "Room 201", tone: "lavender" },
+  { day: "Thu", time: "11:10 – 12:00 PM", room: "Room 201", tone: "peach" },
+  { day: "Fri", time: "09:00 – 09:50 AM", room: "Room 201", tone: "sky" },
+  { day: "Sat", time: "10:00 – 10:50 AM", room: "Room 201", tone: "mint" },
+];
+
+function buildDefaultScheduleForTeacher(
+  member: StaffMember,
+  knownClasses: string[],
+): TimetableSlot[] {
+  const subjects =
+    member.teachingSubjects && member.teachingSubjects.length > 0
+      ? member.teachingSubjects
+      : [member.subject || "General"];
+  const primaryClass = member.classTeacherOf || knownClasses[0] || "Class X - A";
+  const targetClasses = Array.from(new Set([primaryClass, ...knownClasses])).filter(Boolean);
+  const safeEmp = member.empId.replace(/[^a-zA-Z0-9_-]/g, "").toLowerCase() || "fac";
+
+  return DEFAULT_PERIOD_TEMPLATES.map((tpl, idx) => ({
+    id: `tt-${safeEmp}-${idx + 1}-${Date.now()}`,
+    day: tpl.day,
+    time: tpl.time,
+    subject: subjects[idx % subjects.length] ?? member.subject ?? "General",
+    className: targetClasses[idx % targetClasses.length] ?? primaryClass,
+    room: tpl.room,
+    teacher: member.name,
+    tone: tpl.tone,
+  }));
+}
+
 interface ErpDataState {
   session: ErpSession | null;
   students: StudentProfile[];
@@ -664,6 +702,8 @@ interface ErpContextValue extends ErpDataState {
     isbn: string;
     category?: string;
   }) => void;
+  addTimetableSlot: (input: Omit<TimetableSlot, "id">) => TimetableSlot;
+  generateTeacherTimetable: (teacherName?: string) => TimetableSlot[];
   createSubstitution: (input: {
     date: string;
     slotId: string;
@@ -1206,8 +1246,14 @@ export function ErpProvider({
           null;
         if (!teacher) return prev;
         const nextProfile = buildFacultyProfileFromStaff(teacher);
+        const hasTeacherSlots = prev.timetable.some((slot) => slot.teacher === teacher.name);
+        const classNames = Array.from(new Set(prev.students.map((s) => s.className)));
+        const nextTimetable = hasTeacherSlots
+          ? prev.timetable
+          : [...prev.timetable, ...buildDefaultScheduleForTeacher(teacher, classNames)];
         return {
           ...prev,
+          timetable: nextTimetable,
           facultyProfile: nextProfile,
           session: {
             schoolCode: matched.code,
@@ -1312,11 +1358,19 @@ export function ErpProvider({
       teachingSubjects: subjects,
     };
     const nextProfile = buildFacultyProfileFromStaff(member);
-    setState((prev) => ({
-      ...prev,
-      staff: [...prev.staff, member],
-      facultyProfile: nextProfile,
-    }));
+    setState((prev) => {
+      const classNames = Array.from(new Set(prev.students.map((s) => s.className)));
+      const hasSlots = prev.timetable.some((slot) => slot.teacher === member.name);
+      const nextTimetable = hasSlots
+        ? prev.timetable
+        : [...prev.timetable, ...buildDefaultScheduleForTeacher(member, classNames)];
+      return {
+        ...prev,
+        staff: [...prev.staff, member],
+        timetable: nextTimetable,
+        facultyProfile: nextProfile,
+      };
+    });
     return member;
   };
 
@@ -3290,6 +3344,57 @@ export function ErpProvider({
       ],
     }));
 
+  const addTimetableSlot = (input: Omit<TimetableSlot, "id">): TimetableSlot => {
+    const created: TimetableSlot = {
+      ...input,
+      id: `tt-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+    };
+    setState((prev) => ({
+      ...prev,
+      timetable: [...prev.timetable, created],
+    }));
+    return created;
+  };
+
+  const generateTeacherTimetable = (teacherName?: string): TimetableSlot[] => {
+    const targetName = teacherName?.trim() || facultyAccess.facultyName;
+    const member =
+      state.staff.find((s) => s.name === targetName) ??
+      state.staff.find((s) => s.empId === state.facultyProfile.empId) ??
+      (targetName
+        ? ({
+            id: `stf-${state.facultyProfile.empId || "active"}`,
+            empId: state.facultyProfile.empId || "T101",
+            name: targetName,
+            subject: facultyAccess.teachingSubjects[0] ?? "General",
+            category: "Teaching",
+            phone: state.facultyProfile.phone,
+            email: state.facultyProfile.email,
+            status: "Present",
+            isClassTeacher: facultyAccess.isClassTeacher,
+            ...(facultyAccess.classTeacherOf ? { classTeacherOf: facultyAccess.classTeacherOf } : {}),
+            teachingSubjects:
+              facultyAccess.teachingSubjects.length > 0
+                ? facultyAccess.teachingSubjects
+                : ["General"],
+          } satisfies StaffMember)
+        : undefined);
+    if (!member) return [];
+    const existing = state.timetable.filter((s) => s.teacher === member.name);
+    if (existing.length > 0) return existing;
+
+    const classNames = Array.from(new Set(state.students.map((s) => s.className)));
+    const generated = buildDefaultScheduleForTeacher(member, classNames);
+    setState((prev) => {
+      if (prev.timetable.some((s) => s.teacher === member.name)) return prev;
+      return {
+        ...prev,
+        timetable: [...prev.timetable, ...generated],
+      };
+    });
+    return generated;
+  };
+
   const createSubstitution = (input: {
     date: string;
     slotId: string;
@@ -3703,6 +3808,8 @@ export function ErpProvider({
         returnLibraryBook,
         updateBookFine,
         addLibraryBook,
+        addTimetableSlot,
+        generateTeacherTimetable,
         createSubstitution,
         updateSubstitution,
         submitSupportTicket,
