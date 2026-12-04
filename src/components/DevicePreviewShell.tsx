@@ -5,8 +5,8 @@ import { useErp, type ViewportPreset } from "@/lib/erp-store";
 import { cn } from "@/lib/utils";
 
 const VIEWPORT_OPTIONS: { id: ViewportPreset; label: string; isDesktop?: boolean }[] = [
-  { id: "android", label: "Android (332×600)" },
-  { id: "phone", label: "Phone (356×650)" },
+  { id: "android", label: "Android (360×800)" },
+  { id: "phone", label: "Phone (390×844)" },
   { id: "desktop", label: "Desktop Web", isDesktop: true },
 ];
 
