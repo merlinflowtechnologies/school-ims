@@ -33,6 +33,7 @@ export function FacultyAssignmentsView() {
     addHomework,
     assignmentSubmissions,
     reviewAssignmentSubmission,
+    facultyAccess,
   } = useErp();
 
   const classOptions = useMemo(() => {
@@ -138,7 +139,7 @@ export function FacultyAssignmentsView() {
       title: resolvedTitle,
       description: instructions.trim() || `Complete work on ${unit.trim()} — ${topic.trim()}.`,
       dueDate: formatAttendanceDateLabel(dueDate),
-      assignedBy: "Dr. Priya Menon",
+      assignedBy: facultyAccess.facultyName || "Subject Teacher",
     });
     setUnit("");
     setTopic("");

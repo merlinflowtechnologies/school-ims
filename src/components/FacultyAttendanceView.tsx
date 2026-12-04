@@ -19,6 +19,7 @@ import { Label } from "./ui/label";
 export function FacultyAttendanceView() {
   const {
     session,
+    facultyProfile,
     students,
     attendance,
     attendanceBatches,
@@ -57,7 +58,7 @@ export function FacultyAttendanceView() {
   const batchKey = getAttendanceBatchKey(selectedClass, attDate, attSession);
   const existingBatch = attendanceBatches.find((b) => b.key === batchKey);
 
-  const facultyId = session?.userId ?? "F1027";
+  const facultyId = session?.userId ?? facultyProfile.empId;
   const currentMonthKey = getCurrentMonthKey();
   const monthlyEditsUsed = attendanceEditLogs.filter(
     (l) => l.facultyId === facultyId && l.monthKey === currentMonthKey,

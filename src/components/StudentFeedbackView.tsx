@@ -1,4 +1,4 @@
-import { CheckCircle2, HelpCircle, MessageSquareHeart, Star, UserCheck } from "lucide-react";
+import { CheckCircle2, HelpCircle, MessageCircle, MessageSquareHeart, Send, Star, UserCheck } from "lucide-react";
 import { useMemo, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -15,7 +15,7 @@ import { useErp } from "@/lib/erp-store";
 import type { StaffMember, StudentProfile, TimetableSlot } from "@/lib/erp-types";
 import { cn } from "@/lib/utils";
 
-type FeedbackTab = "teacher" | "help";
+type FeedbackTab = "teacher" | "messages" | "remarks" | "help";
 
 const RATING_OPTIONS: {
   value: FeedbackRating;
@@ -77,14 +77,24 @@ function resolveSubjectTeacher(
   const staffMatch = staff.find(
     (m) => m.category === "Teaching" && m.subject.toLowerCase().includes(sub.toLowerCase()),
   );
-  return staffMatch?.name ?? "Dr. Priya Menon";
+  return staffMatch?.name ?? staff.find((m) => m.category === "Teaching")?.name ?? "Subject Teacher";
 }
 
 export function StudentFeedbackView({ student }: { student: StudentProfile }) {
-  const { staff, timetable, teacherFeedbacks, addTeacherFeedback, grievances, addGrievance } =
-    useErp();
+  const {
+    staff,
+    timetable,
+    teacherFeedbacks,
+    addTeacherFeedback,
+    grievances,
+    addGrievance,
+    messages,
+    replyAsStudentMessage,
+    behavior,
+  } = useErp();
 
   const [tab, setTab] = useState<FeedbackTab>("teacher");
+  const [replyDraft, setReplyDraft] = useState("");
   const [subject, setSubject] = useState<string>("Maths");
   const [customTeacher, setCustomTeacher] = useState<string>("");
   const [rating, setRating] = useState<FeedbackRating>("Excellent");
@@ -144,13 +154,42 @@ export function StudentFeedbackView({ student }: { student: StudentProfile }) {
     toast.success("Ticket submitted to Principal's office");
   };
 
+  const studentMessagesThread = useMemo(
+    () =>
+      messages.find(
+        (m) =>
+          m.studentId === student.id ||
+          (m.studentName === student.name && m.className === student.className),
+      ) ?? null,
+    [messages, student.className, student.id, student.name],
+  );
+
+  const studentBehaviorRecords = useMemo(
+    () =>
+      behavior.filter(
+        (b) =>
+          b.studentId === student.id ||
+          (b.studentName === student.name && b.className === student.className),
+      ),
+    [behavior, student.className, student.id, student.name],
+  );
+
+  const handleStudentReplySubmit = (e: FormEvent) => {
+    e.preventDefault();
+    const clean = replyDraft.trim();
+    if (!clean) return;
+    replyAsStudentMessage(student.id, clean);
+    setReplyDraft("");
+    toast.success("Message sent to your teacher");
+  };
+
   return (
     <div className="space-y-4">
       {/* Mode Switcher */}
       <div
         role="tablist"
         aria-label="Feedback categories"
-        className="grid grid-cols-2 gap-2 rounded-2xl border border-border bg-white p-1.5 shadow-sm"
+        className="grid grid-cols-2 gap-2 rounded-2xl border border-border bg-white p-1.5 shadow-sm sm:grid-cols-4"
       >
         <button
           type="button"
@@ -166,6 +205,52 @@ export function StudentFeedbackView({ student }: { student: StudentProfile }) {
         >
           <MessageSquareHeart className="h-4 w-4 shrink-0" />
           <span>Subject Teacher</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "messages"}
+          onClick={() => setTab("messages")}
+          className={cn(
+            "flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-2.5 text-xs font-bold transition",
+            tab === "messages"
+              ? "bg-primary text-primary-foreground shadow-sm"
+              : "text-foreground/75 hover:bg-muted",
+          )}
+        >
+          <MessageCircle className="h-4 w-4 shrink-0" />
+          <span>Messages</span>
+          <span
+            className={cn(
+              "rounded-full px-1.5 py-0.5 text-[10px] font-extrabold",
+              tab === "messages" ? "bg-white/20 text-white" : "bg-primary/10 text-primary",
+            )}
+          >
+            {studentMessagesThread?.messages.length ?? 0}
+          </span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "remarks"}
+          onClick={() => setTab("remarks")}
+          className={cn(
+            "flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-2.5 text-xs font-bold transition",
+            tab === "remarks"
+              ? "bg-primary text-primary-foreground shadow-sm"
+              : "text-foreground/75 hover:bg-muted",
+          )}
+        >
+          <Star className="h-4 w-4 shrink-0" />
+          <span>Remarks</span>
+          <span
+            className={cn(
+              "rounded-full px-1.5 py-0.5 text-[10px] font-extrabold",
+              tab === "remarks" ? "bg-white/20 text-white" : "bg-primary/10 text-primary",
+            )}
+          >
+            {studentBehaviorRecords.length}
+          </span>
         </button>
         <button
           type="button"
@@ -192,7 +277,86 @@ export function StudentFeedbackView({ student }: { student: StudentProfile }) {
         </button>
       </div>
 
-      {tab === "teacher" ? (
+      {tab === "messages" ? (
+        <div className="space-y-3 rounded-2xl border border-border bg-surface p-4 shadow-sm">
+          <div>
+            <h3 className="font-display text-base font-bold">Teacher &amp; Parent Messages</h3>
+            <p className="text-xs text-muted-foreground">
+              Two-way conversation synced live with your Class Teacher
+            </p>
+          </div>
+
+          <div className="max-h-72 space-y-2 overflow-y-auto rounded-xl border border-border bg-background/60 p-3">
+            {!studentMessagesThread || studentMessagesThread.messages.length === 0 ? (
+              <p className="py-6 text-center text-xs text-muted-foreground">
+                No teacher messages yet. Start a message below.
+              </p>
+            ) : (
+              studentMessagesThread.messages.map((msg) => (
+                <div
+                  key={msg.id}
+                  className={cn(
+                    "max-w-[85%] rounded-2xl px-3 py-2 text-xs shadow-2xs",
+                    msg.sender === "parent"
+                      ? "ml-auto bg-primary text-primary-foreground"
+                      : "mr-auto border border-border bg-surface text-foreground",
+                  )}
+                >
+                  <p className="font-semibold text-[10px] opacity-80">
+                    {msg.sender === "parent" ? `${student.name} / Parent` : "Faculty"} &bull; {msg.time}
+                  </p>
+                  <p className="mt-0.5">{msg.text}</p>
+                </div>
+              ))
+            )}
+          </div>
+
+          <form onSubmit={handleStudentReplySubmit} className="flex gap-2">
+            <Input
+              aria-label="Message your teacher"
+              value={replyDraft}
+              onChange={(e) => setReplyDraft(e.target.value)}
+              placeholder="Write a message to your teacher..."
+              className="min-h-11 text-sm"
+            />
+            <Button type="submit" className="min-h-11 shrink-0 rounded-xl px-4">
+              <Send className="mr-1.5 h-4 w-4" />
+              Send
+            </Button>
+          </form>
+        </div>
+      ) : tab === "remarks" ? (
+        <div className="space-y-3 rounded-2xl border border-border bg-surface p-4 shadow-sm">
+          <div>
+            <h3 className="font-display text-base font-bold">Conduct &amp; Behavior Remarks</h3>
+            <p className="text-xs text-muted-foreground">
+              Logged live by teachers for {student.name} ({student.className})
+            </p>
+          </div>
+          {studentBehaviorRecords.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-border p-5 text-center text-xs text-muted-foreground">
+              No behavior or performance remarks recorded yet.
+            </p>
+          ) : (
+            <div className="space-y-2.5">
+              {studentBehaviorRecords.map((b) => (
+                <div key={b.id} className="rounded-xl border border-border bg-background/60 p-3 space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-foreground">{b.performanceCategory}</span>
+                    <span className="rounded-full bg-kpi-sky px-2.5 py-0.5 text-[11px] font-bold text-primary">
+                      {b.type} &bull; {b.rating}/5
+                    </span>
+                  </div>
+                  <p className="text-xs text-muted-foreground">{b.description}</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Logged by {b.loggedBy} &bull; {b.date}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : tab === "teacher" ? (
         <>
           <form
             onSubmit={handleTeacherFeedbackSubmit}

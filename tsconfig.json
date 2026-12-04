@@ -3,6 +3,7 @@
     "src/**/*.ts",
     "src/**/*.tsx",
     "vite.config.ts",
+    "vite-erp-sync-plugin.ts",
     "vitest.config.ts",
     "eslint.config.js"
   ],

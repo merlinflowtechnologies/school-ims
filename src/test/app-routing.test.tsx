@@ -18,7 +18,15 @@ vi.mock("@tanstack/react-router", async () => {
   };
 });
 
+import fs from "node:fs";
+import { EventEmitter } from "node:events";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import os from "node:os";
+import path from "node:path";
+import { createErpSyncMiddleware } from "../../vite-erp-sync-plugin";
 import { FacultyLeaveView } from "@/components/FacultyLeaveView";
+import { StudentAssignmentsView } from "@/components/StudentAssignmentsView";
+import { StudentFeedbackView } from "@/components/StudentFeedbackView";
 import { StudentMoreServices } from "@/components/StudentMoreServices";
 import { DEFAULT_STATE, ErpProvider, useErp } from "@/lib/erp-store";
 import { extractSharedSnapshot, resolveConcurrentSnapshotMerge } from "@/lib/live-sync";
@@ -352,23 +360,313 @@ describe("App routing & fresh Student-Teacher workflow", () => {
     expect("facultyProfile" in snap).toBe(false);
     expect(snap.students).toEqual([{ id: "stu-1", name: "Rahul Kumar" }]);
 
-    // Laptop B wrote Student while Laptop A still had baseVersion 0 and created Teacher concurrently
+    // Laptop B wrote Student while Laptop A still had base = null and created Teacher concurrently
     const merged = resolveConcurrentSnapshotMerge(
-      { students: [{ id: "stu-1", name: "Rahul Kumar" }], staff: [], leaves: [] },
+      null,
       { students: [], staff: [{ id: "stf-1", name: "Priya Sharma" }], leaves: [] },
-      0,
-      1,
+      { students: [{ id: "stu-1", name: "Rahul Kumar" }], staff: [], leaves: [] },
     );
     expect(merged.students).toHaveLength(1);
     expect(merged.staff).toHaveLength(1);
 
-    // Sequential approval (baseVersion === serverVersion) preserves authoritative update
+    // Sequential approval against matching base preserves authoritative update
     const approved = resolveConcurrentSnapshotMerge(
       { leaves: [{ id: "lv-1", status: "Pending" }] },
       { leaves: [{ id: "lv-1", status: "Approved" }] },
-      1,
-      1,
+      { leaves: [{ id: "lv-1", status: "Pending" }] },
     );
     expect(approved.leaves).toEqual([{ id: "lv-1", status: "Approved" }]);
+
+    // Concurrent 2-way messaging + attendance + attendanceBatches merge cleanly across devices
+    const multiMerged = resolveConcurrentSnapshotMerge(
+      {
+        attendance: [{ id: "att-1-2026-12-04", studentId: "stu-1", date: "2026-12-04", am: "present", pm: "present" }],
+        attendanceBatches: [{ key: "Class X - A__2026-12-04__AM", className: "Class X - A", date: "2026-12-04", session: "AM", term: "Term II", uploadedAt: "10:00", editCount: 0 }],
+        messages: [{ id: "msg-stu-1", studentId: "stu-1", parentName: "Parent", studentName: "Rahul Kumar", className: "Class X - A", lastMessage: "Hi", time: "Now", unread: 0, messages: [{ id: "c1", sender: "faculty", text: "Hi", time: "10:00" }] }],
+      },
+      {
+        attendance: [
+          { id: "att-1-2026-12-04", studentId: "stu-1", date: "2026-12-04", am: "present", pm: "present" },
+          { id: "att-2-2026-12-04", studentId: "stu-2", date: "2026-12-04", am: "absent", pm: "present" },
+        ],
+        attendanceBatches: [{ key: "Class X - A__2026-12-04__AM", className: "Class X - A", date: "2026-12-04", session: "AM", term: "Term II", uploadedAt: "10:00", editCount: 0 }],
+        messages: [{ id: "msg-stu-1", studentId: "stu-1", parentName: "Parent", studentName: "Rahul Kumar", className: "Class X - A", lastMessage: "Note", time: "Now", unread: 0, messages: [{ id: "c1", sender: "faculty", text: "Hi", time: "10:00" }, { id: "c2", sender: "faculty", text: "Please bring lab book", time: "10:02" }] }],
+      },
+      {
+        attendance: [{ id: "att-1-2026-12-04", studentId: "stu-1", date: "2026-12-04", am: "present", pm: "present" }],
+        attendanceBatches: [
+          { key: "Class X - A__2026-12-04__AM", className: "Class X - A", date: "2026-12-04", session: "AM", term: "Term II", uploadedAt: "10:00", editCount: 0 },
+          { key: "Class X - A__2026-12-04__PM", className: "Class X - A", date: "2026-12-04", session: "PM", term: "Term II", uploadedAt: "14:00", editCount: 0 },
+        ],
+        messages: [{ id: "msg-stu-1", studentId: "stu-1", parentName: "Parent", studentName: "Rahul Kumar", className: "Class X - A", lastMessage: "Okay ma'am", time: "Now", unread: 1, messages: [{ id: "c1", sender: "faculty", text: "Hi", time: "10:00" }, { id: "c3", sender: "parent", text: "Sure, will send tomorrow", time: "10:03" }] }],
+      },
+    );
+    expect(multiMerged.attendance).toHaveLength(2);
+    expect(multiMerged.attendanceBatches).toHaveLength(2);
+    const mergedThread = (multiMerged.messages as { messages: { id: string }[] }[])[0]!;
+    expect(mergedThread.messages.map((m) => m.id)).toEqual(["c1", "c2", "c3"]);
+  });
+
+  it("syncs assignments, reviews, notices, marks, behavior remarks, and 2-way messages end-to-end", () => {
+    function CrossPortalHarness() {
+      const {
+        students,
+        homework,
+        assignments,
+        assignmentSubmissions,
+        notifications,
+        createStudentProfile,
+        createTeacherProfile,
+        loginWithProfile,
+        addHomework,
+        reviewAssignmentSubmission,
+        saveFaMarksBatch,
+        addBehavior,
+        sendStudentParentMessage,
+        addNotice,
+      } = useErp();
+
+      return (
+        <div>
+          <button
+            type="button"
+            data-testid="init-flow"
+            onClick={() => {
+              const stu = createStudentProfile({ name: "Rithish", className: "Class X - A", rollNo: 7 });
+              createTeacherProfile({
+                name: "Priya",
+                teachingSubjects: ["Mathematics"],
+                isClassTeacher: true,
+                classTeacherOf: "Class X - A",
+              });
+              loginWithProfile({ schoolCode: "MERLIN01", role: "faculty", profileId: "T101" });
+              addHomework({
+                className: "Class X - A",
+                subject: "Mathematics",
+                unit: "Unit 5",
+                topic: "Quadratics",
+                title: "Quadratics Sheet",
+                description: "Solve Q1-Q5",
+                dueDate: "06 Dec 2026",
+                assignedBy: "Priya",
+              });
+              saveFaMarksBatch({
+                className: "Class X - A",
+                subject: "Mathematics",
+                term: "Term II",
+                fa: "FA 3",
+                maxMarks: 25,
+                scores: { [stu.id]: 23 },
+              });
+              addBehavior({
+                studentId: stu.id,
+                studentName: stu.name,
+                className: stu.className,
+                type: "Positive",
+                performanceCategory: "Classwork",
+                rating: 5,
+                description: "Excellent board presentation",
+                loggedBy: "Priya",
+              });
+              sendStudentParentMessage(stu.id, "Please revise Quadratics for tomorrow.");
+              addNotice({
+                title: "PTM Schedule",
+                body: "Parents meet on Saturday 10 AM.",
+                audience: "All",
+                category: "Event",
+              });
+              loginWithProfile({ schoolCode: "MERLIN01", role: "student", profileId: stu.id });
+            }}
+          >
+            Init
+          </button>
+          <button
+            type="button"
+            data-testid="approve-sub"
+            onClick={() => {
+              const subId = assignmentSubmissions[0]?.id;
+              if (subId) reviewAssignmentSubmission(subId, "approved", "Neat steps");
+            }}
+          >
+            Approve Sub
+          </button>
+          <div data-testid="cross-summary">
+            {homework[0]?.reviewStatus ?? "none"}|{assignments[0]?.status ?? "none"}|
+            {notifications.length}
+          </div>
+          {students[0] && (
+            <>
+              <div data-testid="stu-assignments">
+                <StudentAssignmentsView student={students[0]} />
+              </div>
+              <div data-testid="stu-feedback">
+                <StudentFeedbackView student={students[0]} />
+              </div>
+            </>
+          )}
+        </div>
+      );
+    }
+
+    act(() => {
+      root.render(
+        <ErpProvider>
+          <CrossPortalHarness />
+        </ErpProvider>,
+      );
+    });
+
+    act(() => {
+      (container.querySelector('[data-testid="init-flow"]') as HTMLButtonElement).click();
+    });
+
+    const asgBox = container.querySelector('[data-testid="stu-assignments"]') as HTMLElement;
+    expect(asgBox.textContent).toContain("Quadratics Sheet");
+
+    // Student submits assignment -> populates assignmentSubmissions & sets homework in_review
+    const submitBtn = Array.from(asgBox.querySelectorAll("button")).find((b) =>
+      b.textContent?.includes("Upload & Submit Assignment"),
+    ) as HTMLButtonElement;
+    act(() => {
+      submitBtn.click();
+    });
+    const noteBox = asgBox.querySelector('input[placeholder*="Completed"]') as HTMLInputElement;
+    act(() => {
+      setInputValue(noteBox, "Completed all 5 problems");
+    });
+    const formSubmit = asgBox.querySelector('form button[type="submit"]') as HTMLButtonElement;
+    act(() => {
+      formSubmit.click();
+    });
+
+    expect(container.querySelector('[data-testid="cross-summary"]')?.textContent).toContain(
+      "in_review|Submitted",
+    );
+
+    // Teacher approves submission -> marks both homework & assignment Graded/Done
+    act(() => {
+      (container.querySelector('[data-testid="approve-sub"]') as HTMLButtonElement).click();
+    });
+    expect(container.querySelector('[data-testid="cross-summary"]')?.textContent).toContain(
+      "done|Graded",
+    );
+
+    // Student reads Teacher Messages & Behavior Remarks and sends 2-way reply
+    const fbBox = container.querySelector('[data-testid="stu-feedback"]') as HTMLElement;
+    const msgTab = Array.from(fbBox.querySelectorAll('[role="tab"]')).find((b) =>
+      b.textContent?.includes("Messages"),
+    ) as HTMLButtonElement;
+    act(() => {
+      msgTab.click();
+    });
+    expect(fbBox.textContent).toContain("Please revise Quadratics for tomorrow.");
+
+    const msgInput = fbBox.querySelector(
+      'input[aria-label="Message your teacher"]',
+    ) as HTMLInputElement;
+    act(() => {
+      setInputValue(msgInput, "Sure ma'am, revising tonight!");
+    });
+    const sendBtn = Array.from(fbBox.querySelectorAll("button")).find((b) =>
+      b.textContent?.includes("Send"),
+    ) as HTMLButtonElement;
+    act(() => {
+      sendBtn.click();
+    });
+    expect(fbBox.textContent).toContain("Sure ma'am, revising tonight!");
+
+    const remarksTab = Array.from(fbBox.querySelectorAll('[role="tab"]')).find((b) =>
+      b.textContent?.includes("Remarks"),
+    ) as HTMLButtonElement;
+    act(() => {
+      remarksTab.click();
+    });
+    expect(fbBox.textContent).toContain("Excellent board presentation");
+  });
+
+  it("shares state across server instances via disk cache and broadcasts SSE updates", async () => {
+    const tmpFile = path.join(os.tmpdir(), `erp-sync-test-${Date.now()}.json`);
+    const callMiddleware = async (
+      handler: ReturnType<typeof createErpSyncMiddleware>,
+      method: string,
+      url: string,
+      body?: unknown,
+    ) => {
+      const req = new EventEmitter() as IncomingMessage;
+      req.method = method;
+      req.url = url;
+      let statusCode = 200;
+      let payload = "";
+      const headers: Record<string, string> = {};
+      const res = {
+        setHeader(k: string, v: string) {
+          headers[k] = v;
+        },
+        get statusCode() {
+          return statusCode;
+        },
+        set statusCode(v: number) {
+          statusCode = v;
+        },
+        end(chunk?: string) {
+          if (chunk) payload += chunk;
+        },
+        write(chunk: string) {
+          payload += chunk;
+          return true;
+        },
+      } as unknown as ServerResponse;
+
+      const promise = handler(req, res);
+      if (body !== undefined) {
+        req.emit("data", Buffer.from(JSON.stringify(body)));
+      }
+      req.emit("end");
+      await promise;
+      return { statusCode, headers, json: payload ? JSON.parse(payload) : null };
+    };
+
+    try {
+      const serverPort8080 = createErpSyncMiddleware(tmpFile);
+      const serverPort8081 = createErpSyncMiddleware(tmpFile);
+
+      // Simulate DELETE reset on port 8080 (bumps resetEpoch > 0)
+      const resetRes = await callMiddleware(serverPort8080, "DELETE", "/");
+      expect(resetRes.json.resetEpoch).toBeGreaterThan(0);
+
+      // Fresh client on port 8081 posting Teacher with resetEpoch=0 must still merge, not be stale-rejected
+      const postTeacher = await callMiddleware(serverPort8081, "POST", "/", {
+        baseVersion: 0,
+        resetEpoch: 0,
+        data: { staff: [{ id: "stf-1", name: "Priya" }], students: [], leaves: [] },
+      });
+      expect(postTeacher.json.staleReset).toBeUndefined();
+      expect(postTeacher.json.data.staff).toHaveLength(1);
+
+      // Friend on port 8080 posting Student + Leave must preserve Priya from disk & return both!
+      const postStudentLeave = await callMiddleware(serverPort8080, "POST", "/", {
+        baseVersion: 0,
+        resetEpoch: resetRes.json.resetEpoch,
+        data: {
+          staff: [],
+          students: [{ id: "stu-1", name: "Rithish" }],
+          leaves: [{ id: "lv-1", applicant: "Rithish", status: "Pending" }],
+        },
+      });
+      expect(postStudentLeave.json.data.staff).toHaveLength(1);
+      expect(postStudentLeave.json.data.students).toHaveLength(1);
+      expect(postStudentLeave.json.data.leaves).toHaveLength(1);
+
+      // Port 8081 GET automatically picks up disk updates written by port 8080
+      const read8081 = await callMiddleware(serverPort8081, "GET", "/");
+      expect(read8081.json.data.leaves).toHaveLength(1);
+      expect(read8081.json.data.staff).toHaveLength(1);
+    } finally {
+      try {
+        fs.unlinkSync(tmpFile);
+      } catch {
+        // ignore cleanup error
+      }
+    }
   });
 });

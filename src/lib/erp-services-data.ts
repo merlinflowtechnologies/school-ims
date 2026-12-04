@@ -333,7 +333,12 @@ export type NotificationTargetTab =
   | "assignments"
   | "doubts"
   | "library"
-  | "leave";
+  | "leave"
+  | "lms"
+  | "quiz"
+  | "hallticket"
+  | "feedback"
+  | "alerts";
 
 export interface AppNotification {
   id: string;

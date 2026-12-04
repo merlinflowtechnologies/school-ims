@@ -187,7 +187,11 @@ function StudentPortal() {
       target === "assignments" ||
       target === "doubts" ||
       target === "library" ||
-      target === "leave"
+      target === "leave" ||
+      target === "lms" ||
+      target === "quiz" ||
+      target === "hallticket" ||
+      target === "feedback"
     ) {
       openMore(target);
       return;

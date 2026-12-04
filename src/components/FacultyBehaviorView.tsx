@@ -46,7 +46,7 @@ function getTypeBadgeClass(type: BehaviorRecord["type"]): string {
 }
 
 export function FacultyBehaviorView() {
-  const { students, behavior, addBehavior, updateBehavior } = useErp();
+  const { students, behavior, addBehavior, updateBehavior, facultyAccess } = useErp();
 
   const classOptions = useMemo(
     () => Array.from(new Set(students.map((s) => s.className))),
@@ -136,7 +136,7 @@ export function FacultyBehaviorView() {
       performanceCategory: trimmedCategory,
       rating: behRating,
       description: trimmedDesc,
-      loggedBy: "Dr. Priya Menon",
+      loggedBy: facultyAccess.facultyName || "Subject Teacher",
     });
     setBehDesc("");
     toast.success(`Behavior record saved for ${stu.name} (${stu.className})`);

@@ -12,6 +12,8 @@ import { getAttendanceTermForDate } from "./attendance-utils";
 import { verifyCampusGeofence } from "./biometric-geo";
 import {
   extractSharedSnapshot,
+  hasMeaningfulSharedData,
+  resolveConcurrentSnapshotMerge,
   type LiveSyncServerEnvelope,
   type SharedErpSnapshot,
 } from "./live-sync";
@@ -127,7 +129,16 @@ import type {
 } from "./erp-types";
 
 const STORAGE_KEY = "merlinflow_erp_fresh_v1";
+const RESET_EPOCH_KEY = "merlinflow_erp_reset_epoch";
 const VIEWPORT_KEY = "merlinflow_viewport_v1";
+
+function getSyncUrl(path: string): string {
+  const configuredBase = (import.meta.env as { VITE_SYNC_API_BASE?: string }).VITE_SYNC_API_BASE;
+  if (typeof configuredBase === "string" && configuredBase.trim()) {
+    return `${configuredBase.trim().replace(/\/$/, "")}${path}`;
+  }
+  return path;
+}
 
 export const MONTHLY_ATTENDANCE_EDIT_LIMIT = 3;
 
@@ -490,6 +501,7 @@ interface ErpContextValue extends ErpDataState {
   ) => void;
   replyParentMessage: (threadId: string, text: string) => void;
   sendStudentParentMessage: (studentId: string, text: string) => string;
+  replyAsStudentMessage: (studentId: string, text: string) => string;
   editFacultyMessage: (threadId: string, messageId: string, text: string) => void;
   deleteFacultyMessage: (threadId: string, messageId: string) => void;
   addStudent: (student: Omit<StudentProfile, "id" | "attendancePct" | "feePaid" | "status">) => void;
@@ -697,9 +709,12 @@ export function findSchoolByCode(code: string): SchoolTenant | undefined {
 function isLiveSyncEnabled(hasInitialData: boolean): boolean {
   if (hasInitialData || typeof window === "undefined") return false;
   if ((import.meta.env as { VITEST?: unknown }).VITEST) return false;
-  if (!window.location.protocol.startsWith("http")) return false;
+  const hasExplicitSyncBase = Boolean(
+    (import.meta.env as { VITE_SYNC_API_BASE?: string }).VITE_SYNC_API_BASE?.trim(),
+  );
+  if (!hasExplicitSyncBase && !window.location.protocol.startsWith("http")) return false;
   const cap = (window as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
-  return !cap?.isNativePlatform?.();
+  return !cap?.isNativePlatform?.() || hasExplicitSyncBase;
 }
 
 function buildNormalizedFromSnapshot(
@@ -785,6 +800,7 @@ export function ErpProvider({
 
   const serverVersionRef = useRef<number>(0);
   const resetEpochRef = useRef<number>(0);
+  const lastSyncedSnapshotRef = useRef<SharedErpSnapshot>(extractSharedSnapshot(baseState));
   const lastSyncedSharedJsonRef = useRef<string>(
     JSON.stringify(extractSharedSnapshot(baseState)),
   );
@@ -793,36 +809,99 @@ export function ErpProvider({
 
   const viewMode: ViewMode = viewport === "desktop" ? "desktop" : "mobile";
 
+  const persistResetEpoch = useCallback((epoch: number) => {
+    if (epoch <= 0) return;
+    try {
+      window.localStorage.setItem(RESET_EPOCH_KEY, String(epoch));
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
   const applyServerEnvelope = useCallback(
-    (envelope: LiveSyncServerEnvelope) => {
+    (
+      envelope: LiveSyncServerEnvelope,
+      options?: { isInitial?: boolean; storedResetEpoch?: number },
+    ) => {
       serverVersionRef.current = envelope.version;
-      if (envelope.resetEpoch > resetEpochRef.current) {
+      const prevEpoch = options?.isInitial
+        ? (options.storedResetEpoch ?? 0)
+        : resetEpochRef.current;
+      const isNewReset =
+        envelope.resetEpoch > 0 &&
+        (prevEpoch > 0 ? envelope.resetEpoch > prevEpoch : !options?.isInitial);
+
+      if (envelope.resetEpoch > 0) {
         resetEpochRef.current = envelope.resetEpoch;
-        if (!envelope.data) {
-          const resetJson = JSON.stringify(extractSharedSnapshot(DEFAULT_STATE));
-          lastSyncedSharedJsonRef.current = resetJson;
+        persistResetEpoch(envelope.resetEpoch);
+      }
+
+      if (!envelope.data) {
+        if (isNewReset) {
+          const resetSnapshot = extractSharedSnapshot(DEFAULT_STATE);
+          lastSyncedSnapshotRef.current = resetSnapshot;
+          lastSyncedSharedJsonRef.current = JSON.stringify(resetSnapshot);
           setState(DEFAULT_STATE);
           try {
             window.localStorage.removeItem(STORAGE_KEY);
           } catch {
             // ignore storage errors
           }
-          return;
         }
+        return;
       }
-      if (!envelope.data) return;
+
       setState((prev) => {
-        const next = buildNormalizedFromSnapshot(prev, envelope.data!);
-        lastSyncedSharedJsonRef.current = JSON.stringify(extractSharedSnapshot(next));
-        return next;
+        const fromServer = buildNormalizedFromSnapshot(prev, envelope.data!);
+        const serverSnapshot = extractSharedSnapshot(fromServer);
+        const prevSnapshot = extractSharedSnapshot(prev);
+
+        const nextShared = isNewReset
+          ? serverSnapshot
+          : options?.isInitial
+            ? resolveConcurrentSnapshotMerge(null, serverSnapshot, prevSnapshot)
+            : resolveConcurrentSnapshotMerge(
+                lastSyncedSnapshotRef.current,
+                serverSnapshot,
+                prevSnapshot,
+              );
+
+        const next = buildNormalizedFromSnapshot(prev, nextShared);
+
+        let nextSession = next.session;
+        if (isNewReset && nextSession) {
+          const stillExists =
+            nextSession.role === "student"
+              ? next.students.some((s) => s.id === nextSession?.userId)
+              : next.staff.some((s) => s.empId === nextSession?.userId);
+          if (!stillExists) {
+            nextSession = null;
+          }
+        }
+
+        lastSyncedSnapshotRef.current = serverSnapshot;
+        lastSyncedSharedJsonRef.current = JSON.stringify(serverSnapshot);
+        return {
+          ...next,
+          session: nextSession,
+        };
       });
     },
-    [],
+    [persistResetEpoch],
   );
 
   useEffect(() => {
     let localLoaded: ErpDataState = baseState;
+    let storedResetEpoch = 0;
     try {
+      const savedEpochRaw = window.localStorage.getItem(RESET_EPOCH_KEY);
+      if (savedEpochRaw) {
+        const parsedEpoch = Number(savedEpochRaw);
+        if (Number.isFinite(parsedEpoch) && parsedEpoch > 0) {
+          storedResetEpoch = parsedEpoch;
+          resetEpochRef.current = parsedEpoch;
+        }
+      }
       const currentRaw = window.localStorage.getItem(STORAGE_KEY);
       if (currentRaw) {
         const parsed = JSON.parse(currentRaw) as Partial<ErpDataState>;
@@ -864,42 +943,47 @@ export function ErpProvider({
     let cancelled = false;
     const syncInitial = async () => {
       try {
-        const resp = await fetch("/api/erp-sync", { cache: "no-store" });
+        const resp = await fetch(getSyncUrl("/api/erp-sync"), { cache: "no-store" });
         if (!resp.ok || cancelled) return;
         const envelope = (await resp.json()) as LiveSyncServerEnvelope;
         if (cancelled) return;
         serverVersionRef.current = envelope.version;
-        resetEpochRef.current = envelope.resetEpoch;
+        if (envelope.resetEpoch > 0) {
+          persistResetEpoch(envelope.resetEpoch);
+        }
+
         if (envelope.data) {
-          applyServerEnvelope(envelope);
+          applyServerEnvelope(envelope, { isInitial: true, storedResetEpoch });
         } else {
-          const hasLocalRecords =
-            localLoaded.students.length > 0 ||
-            localLoaded.staff.length > 0 ||
-            localLoaded.leaves.length > 0 ||
-            localLoaded.notices.length > 0 ||
-            localLoaded.homework.length > 0 ||
-            localLoaded.attendance.length > 0 ||
-            localLoaded.results.length > 0;
-          if (hasLocalRecords) {
-            const snapshot = extractSharedSnapshot(localLoaded);
-            lastSyncedSharedJsonRef.current = JSON.stringify(snapshot);
-            const pushResp = await fetch("/api/erp-sync", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                baseVersion: envelope.version,
-                resetEpoch: envelope.resetEpoch,
-                data: snapshot,
-              }),
-            });
-            if (pushResp.ok && !cancelled) {
-              const saved = (await pushResp.json()) as LiveSyncServerEnvelope;
-              serverVersionRef.current = saved.version;
-              resetEpochRef.current = saved.resetEpoch;
-            }
+          const isExplicitRemoteReset =
+            storedResetEpoch > 0 && envelope.resetEpoch > storedResetEpoch;
+          if (isExplicitRemoteReset) {
+            applyServerEnvelope(envelope, { isInitial: true, storedResetEpoch });
           } else {
-            lastSyncedSharedJsonRef.current = JSON.stringify(extractSharedSnapshot(localLoaded));
+            resetEpochRef.current = envelope.resetEpoch;
+            const localSnapshot = extractSharedSnapshot(localLoaded);
+            if (hasMeaningfulSharedData(localSnapshot)) {
+              lastSyncedSnapshotRef.current = localSnapshot;
+              lastSyncedSharedJsonRef.current = JSON.stringify(localSnapshot);
+              const pushResp = await fetch(getSyncUrl("/api/erp-sync"), {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  baseVersion: envelope.version,
+                  resetEpoch: envelope.resetEpoch,
+                  data: localSnapshot,
+                }),
+              });
+              if (pushResp.ok && !cancelled) {
+                const saved = (await pushResp.json()) as LiveSyncServerEnvelope;
+                serverVersionRef.current = saved.version;
+                resetEpochRef.current = saved.resetEpoch;
+                persistResetEpoch(saved.resetEpoch);
+              }
+            } else {
+              lastSyncedSnapshotRef.current = localSnapshot;
+              lastSyncedSharedJsonRef.current = JSON.stringify(localSnapshot);
+            }
           }
         }
       } catch {
@@ -913,7 +997,7 @@ export function ErpProvider({
     return () => {
       cancelled = true;
     };
-  }, [applyServerEnvelope, baseState, syncEnabled]);
+  }, [applyServerEnvelope, baseState, persistResetEpoch, syncEnabled]);
 
   useEffect(() => {
     document.documentElement.setAttribute("data-view-mode", viewMode);
@@ -939,7 +1023,7 @@ export function ErpProvider({
     pushInFlightRef.current = true;
     lastSyncedSharedJsonRef.current = job.json;
 
-    void fetch("/api/erp-sync", {
+    void fetch(getSyncUrl("/api/erp-sync"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -957,10 +1041,14 @@ export function ErpProvider({
           return;
         }
         serverVersionRef.current = payload.version;
-        resetEpochRef.current = payload.resetEpoch;
-        if (payload.data && !queuedPushRef.current) {
+        if (payload.resetEpoch > 0) {
+          resetEpochRef.current = payload.resetEpoch;
+          persistResetEpoch(payload.resetEpoch);
+        }
+        if (payload.data) {
+          lastSyncedSnapshotRef.current = payload.data;
           const mergedJson = JSON.stringify(payload.data);
-          if (mergedJson !== job.json) {
+          if (!queuedPushRef.current && mergedJson !== job.json) {
             applyServerEnvelope(payload);
           }
         }
@@ -974,7 +1062,7 @@ export function ErpProvider({
           flushSyncQueue();
         }
       });
-  }, [applyServerEnvelope]);
+  }, [applyServerEnvelope, persistResetEpoch]);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -1000,13 +1088,16 @@ export function ErpProvider({
     const pollNow = async () => {
       if (!active || pushInFlightRef.current) return;
       try {
-        const resp = await fetch(`/api/erp-sync?since=${serverVersionRef.current}`, {
+        const resp = await fetch(getSyncUrl(`/api/erp-sync?since=${serverVersionRef.current}`), {
           cache: "no-store",
         });
         if (!resp.ok || !active) return;
         const payload = (await resp.json()) as LiveSyncServerEnvelope & { unchanged?: boolean };
         if (!active || payload.unchanged) return;
-        if (payload.version !== serverVersionRef.current) {
+        if (
+          payload.version > serverVersionRef.current ||
+          payload.resetEpoch > resetEpochRef.current
+        ) {
           applyServerEnvelope(payload);
         }
       } catch {
@@ -1014,9 +1105,34 @@ export function ErpProvider({
       }
     };
 
+    let eventSource: EventSource | null = null;
+    if (typeof EventSource !== "undefined") {
+      try {
+        eventSource = new EventSource(getSyncUrl("/api/erp-sync/stream"));
+        eventSource.addEventListener("sync", (event) => {
+          if (!active || pushInFlightRef.current) return;
+          try {
+            const envelope = JSON.parse((event as MessageEvent<string>).data) as LiveSyncServerEnvelope;
+            if (
+              envelope.version > serverVersionRef.current ||
+              envelope.resetEpoch > resetEpochRef.current
+            ) {
+              applyServerEnvelope(envelope);
+            }
+          } catch {
+            // ignore malformed SSE frame
+          }
+        });
+      } catch {
+        eventSource = null;
+      }
+    }
+
     const timer = window.setInterval(() => {
-      void pollNow();
-    }, 1200);
+      if (!eventSource || eventSource.readyState !== EventSource.OPEN) {
+        void pollNow();
+      }
+    }, 1500);
     const handleFocus = () => {
       void pollNow();
     };
@@ -1028,6 +1144,7 @@ export function ErpProvider({
       window.clearInterval(timer);
       window.removeEventListener("focus", handleFocus);
       document.removeEventListener("visibilitychange", handleFocus);
+      eventSource?.close();
     };
   }, [hydrated, syncEnabled, applyServerEnvelope]);
 
@@ -1204,7 +1321,9 @@ export function ErpProvider({
   };
 
   const clearAllData = () => {
-    const emptyJson = JSON.stringify(extractSharedSnapshot(DEFAULT_STATE));
+    const emptySnapshot = extractSharedSnapshot(DEFAULT_STATE);
+    const emptyJson = JSON.stringify(emptySnapshot);
+    lastSyncedSnapshotRef.current = emptySnapshot;
     lastSyncedSharedJsonRef.current = emptyJson;
     setState(DEFAULT_STATE);
     try {
@@ -1213,12 +1332,13 @@ export function ErpProvider({
       // ignore storage errors
     }
     if (syncEnabled) {
-      void fetch("/api/erp-sync", { method: "DELETE" })
+      void fetch(getSyncUrl("/api/erp-sync"), { method: "DELETE" })
         .then(async (resp) => {
           if (!resp.ok) return;
           const envelope = (await resp.json()) as LiveSyncServerEnvelope;
           serverVersionRef.current = envelope.version;
           resetEpochRef.current = envelope.resetEpoch;
+          persistResetEpoch(envelope.resetEpoch);
         })
         .catch(() => {
           // ignore offline clear errors
@@ -1412,11 +1532,26 @@ export function ErpProvider({
         ? prevSubs.map((s) => (s.id === existing.id ? nextSub : s))
         : [nextSub, ...prevSubs];
 
+      const linkedAssignmentId = `asg-${assignment.id}`;
       return {
         ...prev,
         assignmentSubmissions: nextSubs,
         homework: prev.homework.map((h) =>
-          h.id === assignment.id ? { ...h, completed: true } : h,
+          h.id === assignment.id
+            ? { ...h, completed: false, reviewStatus: "in_review" }
+            : h,
+        ),
+        assignments: prev.assignments.map((a) =>
+          a.id === linkedAssignmentId || a.id === assignment.id
+            ? {
+                ...a,
+                status: "Submitted" as const,
+                submittedAt: nowLabel,
+                ...(input.workNote.trim() ? { submissionNote: input.workNote.trim() } : {}),
+                ...(input.attachmentName.trim() ? { fileName: input.attachmentName.trim() } : {}),
+                ...(input.attachmentUrl ? { fileUrl: input.attachmentUrl } : {}),
+              }
+            : a,
         ),
       };
     });
@@ -1428,21 +1563,66 @@ export function ErpProvider({
     remark?: string,
   ) => {
     const reviewedAt = formatAttendanceDateLabel(getLocalTodayIso());
-    setState((prev) => ({
-      ...prev,
-      assignmentSubmissions: (
-        prev.assignmentSubmissions ?? DEFAULT_STATE.assignmentSubmissions
-      ).map((sub) =>
-        sub.id === submissionId
-          ? {
-              ...sub,
-              status: decision,
-              reviewedAt,
-              ...(remark && remark.trim() ? { facultyRemark: remark.trim() } : {}),
-            }
-          : sub,
-      ),
-    }));
+    setState((prev) => {
+      const prevSubs = prev.assignmentSubmissions ?? DEFAULT_STATE.assignmentSubmissions;
+      const targetSub = prevSubs.find((s) => s.id === submissionId);
+      const trimmedRemark = remark?.trim();
+      const linkedHomeworkId = targetSub?.assignmentId ?? "";
+      const linkedAssignmentId = linkedHomeworkId.startsWith("asg-")
+        ? linkedHomeworkId
+        : `asg-${linkedHomeworkId}`;
+
+      const nextNotifications: AppNotification[] = targetSub
+        ? [
+            {
+              id: `notif-asg-rev-${Date.now()}`,
+              category: "Academics",
+              title:
+                decision === "approved"
+                  ? `Assignment Approved: ${targetSub.assignmentTitle}`
+                  : `Revision Needed: ${targetSub.assignmentTitle}`,
+              body: `${targetSub.subject} submission was ${decision}${trimmedRemark ? ` — ${trimmedRemark}` : "."}`,
+              time: "Just now",
+              read: false,
+              target: "assignments",
+            },
+            ...prev.notifications,
+          ]
+        : prev.notifications;
+
+      return {
+        ...prev,
+        assignmentSubmissions: prevSubs.map((sub) =>
+          sub.id === submissionId
+            ? {
+                ...sub,
+                status: decision,
+                reviewedAt,
+                ...(trimmedRemark ? { facultyRemark: trimmedRemark } : {}),
+              }
+            : sub,
+        ),
+        homework: prev.homework.map((h) =>
+          h.id === linkedHomeworkId
+            ? {
+                ...h,
+                reviewStatus: decision === "approved" ? "done" : "pending",
+                completed: decision === "approved",
+              }
+            : h,
+        ),
+        assignments: prev.assignments.map((a) =>
+          a.id === linkedHomeworkId || a.id === linkedAssignmentId
+            ? {
+                ...a,
+                status: decision === "approved" ? ("Graded" as const) : ("Pending" as const),
+                ...(trimmedRemark ? { teacherRemark: trimmedRemark } : {}),
+              }
+            : a,
+        ),
+        notifications: nextNotifications,
+      };
+    });
   };
 
   const currentBatches = state.attendanceBatches ?? DEFAULT_STATE.attendanceBatches;
@@ -1462,8 +1642,8 @@ export function ErpProvider({
       className ?? state.students.find((s) => s.id === firstStuId)?.className ?? "Class X - A";
     const batchKey = getAttendanceBatchKey(resolvedClass, date, session);
     const monthKey = getCurrentMonthKey();
-    const facultyId = state.session?.userId ?? "F1027";
-    const facultyName = state.session?.userName ?? "Dr. Priya Menon";
+    const facultyId = state.session?.userId ?? state.facultyProfile.empId;
+    const facultyName = state.session?.userName ?? state.facultyProfile.name;
     const nowLabel = `${formatAttendanceDateLabel(date)} • ${new Date().toLocaleTimeString("en-IN", {
       hour: "2-digit",
       minute: "2-digit",
@@ -1586,12 +1766,31 @@ export function ErpProvider({
         }
       }
 
+      const updateCount = Object.keys(updates).length;
+      const absentCount = Object.values(updates).filter((st) => st === "absent").length;
+      const attNotification: AppNotification[] =
+        updateCount > 0
+          ? [
+              {
+                id: `notif-att-${Date.now()}`,
+                category: "Attendance",
+                title: `${session} Attendance Updated (${resolvedClass})`,
+                body: `${formatAttendanceDateLabel(date)} marked by ${facultyName}${absentCount > 0 ? ` • ${absentCount} absent` : ""}.`,
+                time: "Just now",
+                read: false,
+                target: "attendance",
+              },
+              ...prev.notifications,
+            ]
+          : prev.notifications;
+
       return {
         ...prev,
         attendance: nextAttendance,
         attendanceBatches: nextBatches,
         attendanceEditLogs: nextLogs,
         attendanceEditRequests: nextRequests,
+        notifications: attNotification,
       };
     });
 
@@ -1614,8 +1813,8 @@ export function ErpProvider({
     studentName?: string;
     requestedStatus?: AttendanceStatus;
   }): AttendanceEditRequest | null => {
-    const facultyId = state.session?.userId ?? "F1027";
-    const facultyName = state.session?.userName ?? "Dr. Priya Menon";
+    const facultyId = state.session?.userId ?? state.facultyProfile.empId;
+    const facultyName = state.session?.userName ?? state.facultyProfile.name;
     const batchKey = getAttendanceBatchKey(input.className, input.date, input.session);
     const existingPending = currentEditRequests.find(
       (r) => r.batchKey === batchKey && r.facultyId === facultyId && r.status === "pending",
@@ -1682,6 +1881,18 @@ export function ErpProvider({
           ),
         };
       }),
+      notifications: [
+        {
+          id: `notif-mk-${Date.now()}`,
+          category: "Academics",
+          title: `Marks Updated (${examCode} • ${subject})`,
+          body: `${subject} score updated to ${marks}. Open Report Cards to view.`,
+          time: "Just now",
+          read: false,
+          target: "results",
+        },
+        ...prev.notifications,
+      ],
     }));
 
   const saveFaMarksBatch = (input: {
@@ -1763,6 +1974,18 @@ export function ErpProvider({
         ...prev,
         faMarks: Array.from(nextMap.values()),
         results: nextResults,
+        notifications: [
+          {
+            id: `notif-fa-${Date.now()}`,
+            category: "Academics",
+            title: `${input.fa} Marks Published (${input.subject})`,
+            body: `${input.className} • ${input.term} results are now live in Report Cards.`,
+            time: "Just now",
+            read: false,
+            target: "results",
+          },
+          ...prev.notifications,
+        ],
       };
     });
   };
@@ -1772,6 +1995,18 @@ export function ErpProvider({
     setState((prev) => ({
       ...prev,
       behavior: [{ ...item, id: `beh-${Date.now()}`, date: todayLabel }, ...prev.behavior],
+      notifications: [
+        {
+          id: `notif-beh-${Date.now()}`,
+          category: "Academics",
+          title: `Conduct Remark: ${item.performanceCategory}`,
+          body: `${item.type} (${item.rating}/5) for ${item.studentName} by ${item.loggedBy}`,
+          time: "Just now",
+          read: false,
+          target: "feedback",
+        },
+        ...prev.notifications,
+      ],
     }));
   };
 
@@ -1883,6 +2118,67 @@ export function ErpProvider({
     return targetThreadId;
   };
 
+  const replyAsStudentMessage = (studentId: string, text: string): string => {
+    const trimmed = text.trim();
+    if (!trimmed) return "";
+
+    const student = state.students.find((s) => s.id === studentId);
+    const existing = state.messages.find(
+      (m) =>
+        m.studentId === studentId ||
+        (student && m.studentName === student.name && m.className === student.className),
+    );
+    const targetThreadId = existing?.id ?? `msg-${studentId}-${Date.now()}`;
+    const newMsgId = `cmsg-stu-${Date.now()}`;
+
+    setState((prev) => {
+      const stu = prev.students.find((s) => s.id === studentId);
+      const found = prev.messages.find(
+        (m) =>
+          m.studentId === studentId ||
+          (stu && m.studentName === stu.name && m.className === stu.className),
+      );
+      if (found) {
+        return {
+          ...prev,
+          messages: prev.messages.map((m) =>
+            m.id === found.id
+              ? {
+                  ...m,
+                  ...(stu?.id ? { studentId: stu.id } : {}),
+                  lastMessage: trimmed,
+                  time: "Just now",
+                  unread: (m.unread ?? 0) + 1,
+                  messages: [
+                    ...m.messages,
+                    { id: newMsgId, sender: "parent", text: trimmed, time: "Just now" },
+                  ],
+                }
+              : m,
+          ),
+        };
+      }
+      if (!stu) return prev;
+      const newThread: ParentMessage = {
+        id: targetThreadId,
+        studentId: stu.id,
+        parentName: stu.parentName,
+        studentName: stu.name,
+        className: stu.className,
+        lastMessage: trimmed,
+        time: "Just now",
+        unread: 1,
+        messages: [{ id: newMsgId, sender: "parent", text: trimmed, time: "Just now" }],
+      };
+      return {
+        ...prev,
+        messages: [newThread, ...prev.messages],
+      };
+    });
+
+    return targetThreadId;
+  };
+
   const editFacultyMessage = (threadId: string, messageId: string, text: string) => {
     const trimmed = text.trim();
     if (!trimmed) return;
@@ -1952,18 +2248,37 @@ export function ErpProvider({
   const addNotice = (
     notice: Omit<NoticeItem, "id" | "date" | "priority"> & { priority?: NoticePriority },
   ) =>
-    setState((prev) => ({
-      ...prev,
-      notices: [
-        {
-          ...notice,
-          priority: notice.priority ?? "Medium",
-          id: `not-${Date.now()}`,
-          date: "Just now",
-        },
-        ...prev.notices,
-      ],
-    }));
+    setState((prev) => {
+      const noticeId = `not-${Date.now()}`;
+      const shouldNotifyStudents =
+        notice.audience === "All" || notice.audience === "Parents" || notice.audience === "Class";
+      return {
+        ...prev,
+        notices: [
+          {
+            ...notice,
+            priority: notice.priority ?? "Medium",
+            id: noticeId,
+            date: "Just now",
+          },
+          ...prev.notices,
+        ],
+        notifications: shouldNotifyStudents
+          ? [
+              {
+                id: `notif-${noticeId}`,
+                category: "Academics",
+                title: `Notice: ${notice.title}`,
+                body: notice.body,
+                time: "Just now",
+                read: false,
+                target: "alerts",
+              },
+              ...prev.notifications,
+            ]
+          : prev.notifications,
+      };
+    });
 
   const togglePermission = (role: RolePermission["role"], key: keyof Omit<RolePermission, "role">) =>
     setState((prev) => ({
@@ -2013,9 +2328,9 @@ export function ErpProvider({
     }));
 
   const reviewLibraryBookRequest = (id: string, decision: "accept" | "reject") =>
-    setState((prev) => ({
-      ...prev,
-      libraryBooks: prev.libraryBooks.map((book) => {
+    setState((prev) => {
+      const targetBook = prev.libraryBooks.find((b) => b.id === id);
+      const nextBooks = prev.libraryBooks.map((book) => {
         if (book.id !== id || !book.pendingAction) return book;
         const { pendingAction, requestedBy, requestedDueDate, ...base } = book;
         if (decision === "reject") {
@@ -2024,8 +2339,8 @@ export function ErpProvider({
         if (pendingAction === "take") {
           return {
             ...base,
-            status: "Issued",
-            issuedTo: requestedBy ?? "Aditya Rao",
+            status: "Issued" as const,
+            issuedTo: requestedBy ?? prev.students[0]?.name ?? "Student",
             dueDate: requestedDueDate ?? "18 Dec 2026",
             fine: 0,
           };
@@ -2035,11 +2350,31 @@ export function ErpProvider({
           isbn: base.isbn,
           title: base.title,
           author: base.author,
-          status: "Available",
+          status: "Available" as const,
           fine: 0,
         };
-      }),
-    }));
+      });
+
+      return {
+        ...prev,
+        libraryBooks: nextBooks,
+        notifications:
+          targetBook && targetBook.pendingAction
+            ? [
+                {
+                  id: `notif-lib-${Date.now()}`,
+                  category: "Library",
+                  title: `Library Request ${decision === "accept" ? "Approved" : "Rejected"}`,
+                  body: `"${targetBook.title}" (${targetBook.pendingAction})`,
+                  time: "Just now",
+                  read: false,
+                  target: "library",
+                },
+                ...prev.notifications,
+              ]
+            : prev.notifications,
+      };
+    });
 
   const addLessonPlan = (input: Omit<LessonPlan, "id" | "progress" | "status">) =>
     setState((prev) => ({
@@ -2086,6 +2421,18 @@ export function ErpProvider({
       ...prev,
       materials: [item, ...prev.materials],
       studyMaterials: [item, ...prev.studyMaterials],
+      notifications: [
+        {
+          id: `notif-${item.id}`,
+          category: "Academics",
+          title: `New Study Material: ${item.title}`,
+          body: `${item.subject} (${item.className}) uploaded by ${item.uploadedBy || "Teacher"}`,
+          time: "Just now",
+          read: false,
+          target: "library",
+        },
+        ...prev.notifications,
+      ],
     }));
   };
 
@@ -2169,18 +2516,33 @@ export function ErpProvider({
   const addOnlineClass = (
     input: Omit<OnlineClassSession, "id" | "status" | "createdBy">,
   ) =>
-    setState((prev) => ({
-      ...prev,
-      onlineClasses: [
-        {
-          ...input,
-          id: `oc-${Date.now()}`,
-          status: "Scheduled",
-          createdBy: prev.facultyProfile.name,
-        },
-        ...prev.onlineClasses,
-      ],
-    }));
+    setState((prev) => {
+      const ocId = `oc-${Date.now()}`;
+      return {
+        ...prev,
+        onlineClasses: [
+          {
+            ...input,
+            id: ocId,
+            status: "Scheduled",
+            createdBy: prev.facultyProfile.name,
+          },
+          ...prev.onlineClasses,
+        ],
+        notifications: [
+          {
+            id: `notif-${ocId}`,
+            category: "Academics",
+            title: `Live Class Scheduled: ${input.title}`,
+            body: `${input.subject} (${input.className}) • ${input.date} at ${input.time}`,
+            time: "Just now",
+            read: false,
+            target: "lms",
+          },
+          ...prev.notifications,
+        ],
+      };
+    });
 
   const updateOnlineClassLink = (
     id: string,
@@ -2207,12 +2569,29 @@ export function ErpProvider({
     }));
 
   const startOnlineClass = (id: string) =>
-    setState((prev) => ({
-      ...prev,
-      onlineClasses: prev.onlineClasses.map((oc) =>
-        oc.id === id ? { ...oc, status: "Live" } : oc,
-      ),
-    }));
+    setState((prev) => {
+      const targetClass = prev.onlineClasses.find((oc) => oc.id === id);
+      return {
+        ...prev,
+        onlineClasses: prev.onlineClasses.map((oc) =>
+          oc.id === id ? { ...oc, status: "Live" } : oc,
+        ),
+        notifications: targetClass
+          ? [
+              {
+                id: `notif-oc-live-${Date.now()}`,
+                category: "Academics",
+                title: `Live Now: ${targetClass.title}`,
+                body: `${targetClass.subject} (${targetClass.className}) started — tap Join Live Class.`,
+                time: "Just now",
+                read: false,
+                target: "lms",
+              },
+              ...prev.notifications,
+            ]
+          : prev.notifications,
+      };
+    });
 
   const updateFacultyProfile = (updates: Partial<FacultyProfile>) =>
     setState((prev) => ({
@@ -2304,6 +2683,18 @@ export function ErpProvider({
     setState((prev) => ({
       ...prev,
       quizzes: [newQuiz, ...prev.quizzes],
+      notifications: [
+        {
+          id: `notif-${quizId}`,
+          category: "Academics",
+          title: `New Practice Quiz: ${input.title}`,
+          body: `${input.subject} (${input.className}) • ${stampedQuestions.length} MCQs`,
+          time: "Just now",
+          read: false,
+          target: "quiz",
+        },
+        ...prev.notifications,
+      ],
     }));
     return quizId;
   };
@@ -2669,6 +3060,18 @@ export function ErpProvider({
       return {
         ...prev,
         hallTickets: [...additions, ...updated],
+        notifications: [
+          {
+            id: `notif-ht-${Date.now()}`,
+            category: "Academics",
+            title: "Hall Ticket Released",
+            body: `Exam Hall Tickets released by ${facultyAccess.facultyName || "Class Teacher"}. Open Hall Tickets to view & print.`,
+            time: "Just now",
+            read: false,
+            target: "hallticket",
+          },
+          ...prev.notifications,
+        ],
       };
     });
   };
@@ -2702,6 +3105,18 @@ export function ErpProvider({
               }
             : b,
         ),
+        notifications: [
+          {
+            id: `notif-lib-issue-${Date.now()}`,
+            category: "Library",
+            title: "Library Book Issued",
+            body: `Book issued to ${stu.name} (${stu.className}) • Due ${dueDate}`,
+            time: "Just now",
+            read: false,
+            target: "library",
+          },
+          ...prev.notifications,
+        ],
       };
     });
   };
@@ -2955,40 +3370,129 @@ export function ErpProvider({
     id: string,
     payload: { submissionNote?: string; fileName?: string; fileUrl?: string },
   ) =>
-    setState((prev) => ({
-      ...prev,
-      assignments: prev.assignments.map((a) =>
-        a.id === id
+    setState((prev) => {
+      const targetAsg = prev.assignments.find((a) => a.id === id);
+      const linkedHwId = id.startsWith("asg-") ? id.slice(4) : id;
+      const activeStu =
+        prev.students.find((s) => s.id === (prev.session?.activeChildId || prev.students[0]?.id)) ??
+        prev.students[0];
+      const todayIso = getLocalTodayIso();
+      const dateLabel = formatAttendanceDateLabel(todayIso);
+      const prevSubs = prev.assignmentSubmissions ?? DEFAULT_STATE.assignmentSubmissions;
+      const existingSub = activeStu
+        ? prevSubs.find(
+            (s) =>
+              (s.assignmentId === linkedHwId || s.assignmentId === id) &&
+              s.studentId === activeStu.id,
+          )
+        : undefined;
+
+      const createdSub: AssignmentSubmission | null =
+        targetAsg && activeStu
           ? {
-              ...a,
-              status: "Submitted",
-              submittedAt: "04 Dec 2026",
-              ...(payload.submissionNote ? { submissionNote: payload.submissionNote } : {}),
-              ...(payload.fileName ? { fileName: payload.fileName } : {}),
-              ...(payload.fileUrl ? { fileUrl: payload.fileUrl } : {}),
+              id: existingSub?.id ?? `sub-${Date.now()}`,
+              assignmentId: linkedHwId,
+              studentId: activeStu.id,
+              studentName: activeStu.name,
+              className: activeStu.className,
+              subject: targetAsg.subject,
+              unit: "Assignment",
+              topic: targetAsg.title,
+              assignmentTitle: targetAsg.title,
+              workNote: payload.submissionNote?.trim() || "Submitted assignment online.",
+              attachmentName:
+                payload.fileName?.trim() ||
+                `${activeStu.name.split(" ")[0]?.toLowerCase() ?? "student"}_assignment.pdf`,
+              ...(payload.fileUrl ? { attachmentUrl: payload.fileUrl } : {}),
+              submittedDate: todayIso,
+              submittedAt: dateLabel,
+              status: "pending",
             }
-          : a,
-      ),
-    }));
+          : null;
+
+      const nextSubs = createdSub
+        ? existingSub
+          ? prevSubs.map((s) => (s.id === existingSub.id ? createdSub : s))
+          : [createdSub, ...prevSubs]
+        : prevSubs;
+
+      return {
+        ...prev,
+        assignments: prev.assignments.map((a) =>
+          a.id === id
+            ? {
+                ...a,
+                status: "Submitted",
+                submittedAt: dateLabel,
+                ...(payload.submissionNote ? { submissionNote: payload.submissionNote } : {}),
+                ...(payload.fileName ? { fileName: payload.fileName } : {}),
+                ...(payload.fileUrl ? { fileUrl: payload.fileUrl } : {}),
+              }
+            : a,
+        ),
+        homework: prev.homework.map((h) =>
+          h.id === linkedHwId || h.id === id
+            ? { ...h, completed: false, reviewStatus: "in_review" }
+            : h,
+        ),
+        assignmentSubmissions: nextSubs,
+      };
+    });
 
   const gradeAssignment = (
     id: string,
     obtainedMarks: number,
     teacherRemark?: string,
   ) =>
-    setState((prev) => ({
-      ...prev,
-      assignments: prev.assignments.map((a) =>
-        a.id === id
-          ? {
-              ...a,
-              status: "Graded",
-              obtainedMarks: Math.min(a.maxMarks, Math.max(0, obtainedMarks)),
-              ...(teacherRemark ? { teacherRemark } : {}),
-            }
-          : a,
-      ),
-    }));
+    setState((prev) => {
+      const targetAsg = prev.assignments.find((a) => a.id === id);
+      const linkedHwId = id.startsWith("asg-") ? id.slice(4) : id;
+      const reviewedAt = formatAttendanceDateLabel(getLocalTodayIso());
+      return {
+        ...prev,
+        assignments: prev.assignments.map((a) =>
+          a.id === id
+            ? {
+                ...a,
+                status: "Graded",
+                obtainedMarks: Math.min(a.maxMarks, Math.max(0, obtainedMarks)),
+                ...(teacherRemark ? { teacherRemark } : {}),
+              }
+            : a,
+        ),
+        assignmentSubmissions: (
+          prev.assignmentSubmissions ?? DEFAULT_STATE.assignmentSubmissions
+        ).map((sub) =>
+          sub.assignmentId === linkedHwId || sub.assignmentId === id
+            ? {
+                ...sub,
+                status: "approved" as const,
+                reviewedAt,
+                ...(teacherRemark ? { facultyRemark: teacherRemark } : {}),
+              }
+            : sub,
+        ),
+        homework: prev.homework.map((h) =>
+          h.id === linkedHwId || h.id === id
+            ? { ...h, completed: true, reviewStatus: "done" }
+            : h,
+        ),
+        notifications: targetAsg
+          ? [
+              {
+                id: `notif-grade-${Date.now()}`,
+                category: "Academics",
+                title: `Assignment Graded: ${targetAsg.title}`,
+                body: `Scored ${obtainedMarks}/${targetAsg.maxMarks}${teacherRemark ? ` — ${teacherRemark}` : ""}`,
+                time: "Just now",
+                read: false,
+                target: "assignments",
+              },
+              ...prev.notifications,
+            ]
+          : prev.notifications,
+      };
+    });
 
   const markNotificationRead = (id: string) =>
     setState((prev) => ({
@@ -3145,6 +3649,7 @@ export function ErpProvider({
         updateBehavior,
         replyParentMessage,
         sendStudentParentMessage,
+        replyAsStudentMessage,
         editFacultyMessage,
         deleteFacultyMessage,
         addStudent,
