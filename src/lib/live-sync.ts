@@ -212,6 +212,20 @@ function mergeMessageThreads(
   );
 }
 
+export function stableStringify(value: unknown): string {
+  if (value === null || typeof value !== "object") {
+    return JSON.stringify(value) ?? "undefined";
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => (item === undefined ? "null" : stableStringify(item))).join(",")}]`;
+  }
+  const obj = value as Record<string, unknown>;
+  const keys = Object.keys(obj)
+    .filter((k) => obj[k] !== undefined)
+    .sort();
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${stableStringify(obj[k])}`).join(",")}}`;
+}
+
 export function extractSharedSnapshot<T extends object>(state: T): SharedErpSnapshot {
   const source = state as Record<string, unknown>;
   const snapshot: SharedErpSnapshot = {};
@@ -276,12 +290,12 @@ export function resolveConcurrentSnapshotMerge(
 
     if (incVal === undefined) continue;
 
-    if (base && JSON.stringify(incVal) === JSON.stringify(baseVal)) {
+    if (base && stableStringify(incVal) === stableStringify(baseVal)) {
       // Only local changed this key since base -> keep local.
       merged[key] = locVal !== undefined ? locVal : incVal;
       continue;
     }
-    if (base && JSON.stringify(locVal) === JSON.stringify(baseVal)) {
+    if (base && stableStringify(locVal) === stableStringify(baseVal)) {
       // Only incoming changed this key since base -> adopt incoming.
       merged[key] = incVal;
       continue;

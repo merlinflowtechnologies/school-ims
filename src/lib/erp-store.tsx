@@ -14,6 +14,7 @@ import {
   extractSharedSnapshot,
   hasMeaningfulSharedData,
   resolveConcurrentSnapshotMerge,
+  stableStringify,
   type LiveSyncServerEnvelope,
   type SharedErpSnapshot,
 } from "./live-sync";
@@ -842,7 +843,7 @@ export function ErpProvider({
   const resetEpochRef = useRef<number>(0);
   const lastSyncedSnapshotRef = useRef<SharedErpSnapshot>(extractSharedSnapshot(baseState));
   const lastSyncedSharedJsonRef = useRef<string>(
-    JSON.stringify(extractSharedSnapshot(baseState)),
+    stableStringify(extractSharedSnapshot(baseState)),
   );
   const pushInFlightRef = useRef<boolean>(false);
   const queuedPushRef = useRef<{ json: string; data: SharedErpSnapshot } | null>(null);
@@ -880,7 +881,7 @@ export function ErpProvider({
         if (isNewReset) {
           const resetSnapshot = extractSharedSnapshot(DEFAULT_STATE);
           lastSyncedSnapshotRef.current = resetSnapshot;
-          lastSyncedSharedJsonRef.current = JSON.stringify(resetSnapshot);
+          lastSyncedSharedJsonRef.current = stableStringify(resetSnapshot);
           setState(DEFAULT_STATE);
           try {
             window.localStorage.removeItem(STORAGE_KEY);
@@ -920,7 +921,7 @@ export function ErpProvider({
         }
 
         lastSyncedSnapshotRef.current = serverSnapshot;
-        lastSyncedSharedJsonRef.current = JSON.stringify(serverSnapshot);
+        lastSyncedSharedJsonRef.current = stableStringify(serverSnapshot);
         return {
           ...next,
           session: nextSession,
@@ -1004,7 +1005,7 @@ export function ErpProvider({
             const localSnapshot = extractSharedSnapshot(localLoaded);
             if (hasMeaningfulSharedData(localSnapshot)) {
               lastSyncedSnapshotRef.current = localSnapshot;
-              lastSyncedSharedJsonRef.current = JSON.stringify(localSnapshot);
+              lastSyncedSharedJsonRef.current = stableStringify(localSnapshot);
               const pushResp = await fetch(getSyncUrl("/api/erp-sync"), {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
@@ -1022,7 +1023,7 @@ export function ErpProvider({
               }
             } else {
               lastSyncedSnapshotRef.current = localSnapshot;
-              lastSyncedSharedJsonRef.current = JSON.stringify(localSnapshot);
+              lastSyncedSharedJsonRef.current = stableStringify(localSnapshot);
             }
           }
         }
@@ -1087,8 +1088,8 @@ export function ErpProvider({
         }
         if (payload.data) {
           lastSyncedSnapshotRef.current = payload.data;
-          const mergedJson = JSON.stringify(payload.data);
-          if (!queuedPushRef.current && mergedJson !== job.json) {
+          const mergedCanonical = stableStringify(extractSharedSnapshot(payload.data));
+          if (!queuedPushRef.current && mergedCanonical !== job.json) {
             applyServerEnvelope(payload);
           }
         }
@@ -1114,7 +1115,7 @@ export function ErpProvider({
 
     if (!syncEnabled) return;
     const shared = extractSharedSnapshot(state);
-    const sharedJson = JSON.stringify(shared);
+    const sharedJson = stableStringify(shared);
     if (sharedJson === lastSyncedSharedJsonRef.current) return;
 
     queuedPushRef.current = { json: sharedJson, data: shared };
@@ -1376,7 +1377,7 @@ export function ErpProvider({
 
   const clearAllData = () => {
     const emptySnapshot = extractSharedSnapshot(DEFAULT_STATE);
-    const emptyJson = JSON.stringify(emptySnapshot);
+    const emptyJson = stableStringify(emptySnapshot);
     lastSyncedSnapshotRef.current = emptySnapshot;
     lastSyncedSharedJsonRef.current = emptyJson;
     setState(DEFAULT_STATE);

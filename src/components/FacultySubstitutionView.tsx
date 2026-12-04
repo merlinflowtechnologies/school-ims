@@ -22,6 +22,7 @@ const PERIOD_DAYS: TimetableSlot["day"][] = ["Mon", "Tue", "Wed", "Thu", "Fri", 
 
 export function FacultySubstitutionView() {
   const {
+    hydrated,
     facultyAccess,
     staff,
     students,
@@ -46,18 +47,24 @@ export function FacultySubstitutionView() {
   );
 
   const mySlots = useMemo(() => {
-    const mine = timetable.filter((s) => s.teacher === facultyAccess.facultyName);
+    const mine = timetable.filter(
+      (s) => s.teacher.toLowerCase() === facultyAccess.facultyName.toLowerCase(),
+    );
     return mine.length > 0 ? mine : timetable;
   }, [facultyAccess.facultyName, timetable]);
 
   const autoSeededForRef = useRef<string>("");
   useEffect(() => {
+    if (!hydrated) return;
     const name = facultyAccess.facultyName.trim();
     if (!name || mySlots.length > 0 || autoSeededForRef.current === name) return;
-    if (!staff.some((s) => s.name === name)) return;
-    autoSeededForRef.current = name;
-    generateTeacherTimetable(name);
-  }, [facultyAccess.facultyName, generateTeacherTimetable, mySlots.length, staff]);
+    const hasTeacher = staff.some((s) => s.name.toLowerCase() === name.toLowerCase());
+    if (!hasTeacher) return;
+    const created = generateTeacherTimetable(name);
+    if (created.length > 0) {
+      autoSeededForRef.current = name;
+    }
+  }, [facultyAccess.facultyName, generateTeacherTimetable, hydrated, mySlots.length, staff]);
 
   const [subDate, setSubDate] = useState<string>(getLocalTodayIso());
   const [mode, setMode] = useState<SubstitutionRecord["mode"]>("Substitute");
@@ -243,18 +250,37 @@ export function FacultySubstitutionView() {
           </div>
 
           <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <label htmlFor="sub-slot" className="block text-xs font-semibold">
                 My Scheduled Period
               </label>
-              <button
-                type="button"
-                onClick={() => setShowAddPeriod((v) => !v)}
-                className="inline-flex items-center gap-1 text-[11px] font-bold text-primary hover:underline"
-              >
-                <Plus className="h-3 w-3" />
-                {showAddPeriod ? "Close" : "Add Period"}
-              </button>
+              <div className="flex items-center gap-2.5">
+                {mySlots.length === 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const created = generateTeacherTimetable(facultyAccess.facultyName);
+                      if (created[0]) {
+                        setSelectedSlotId(created[0].id);
+                        toast.success(`Generated ${created.length} weekly scheduled periods`);
+                      } else {
+                        setShowAddPeriod(true);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg bg-kpi-sky px-2 py-0.5 text-[11px] font-bold text-primary hover:bg-kpi-sky/80"
+                  >
+                    Generate Weekly Periods
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowAddPeriod((v) => !v)}
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-primary hover:underline"
+                >
+                  <Plus className="h-3 w-3" />
+                  {showAddPeriod ? "Close" : "Add Period"}
+                </button>
+              </div>
             </div>
             <select
               id="sub-slot"
@@ -372,7 +398,9 @@ export function FacultySubstitutionView() {
                 className="flex h-10 w-full rounded-xl border border-input bg-background px-2.5 text-xs font-semibold"
               >
                 {exchangeCandidates.length === 0 ? (
-                  <option value="">No timetable periods listed for this faculty</option>
+                  <option value="">
+                    Optional — no pre-listed periods for {resolvedCoverTeacher || "this faculty"}
+                  </option>
                 ) : (
                   exchangeCandidates.map((slot) => (
                     <option key={slot.id} value={slot.id}>

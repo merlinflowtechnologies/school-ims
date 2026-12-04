@@ -4,6 +4,7 @@ import path from "node:path";
 import type { Plugin } from "vite";
 import {
   resolveConcurrentSnapshotMerge,
+  stableStringify,
   type LiveSyncServerEnvelope,
   type SharedErpSnapshot,
 } from "./src/lib/live-sync";
@@ -297,6 +298,11 @@ export function createErpSyncMiddleware(cacheFile = DEFAULT_SYNC_CACHE_FILE) {
             incomingData,
             envelope.data,
           );
+        }
+
+        if (envelope.data && stableStringify(merged) === stableStringify(envelope.data)) {
+          sendJson(res, 200, envelope);
+          return;
         }
 
         const next: LiveSyncServerEnvelope = {

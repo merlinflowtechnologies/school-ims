@@ -661,6 +661,19 @@ describe("App routing & fresh Student-Teacher workflow", () => {
       const read8081 = await callMiddleware(serverPort8081, "GET", "/");
       expect(read8081.json.data.leaves).toHaveLength(1);
       expect(read8081.json.data.staff).toHaveLength(1);
+
+      // Identical payload with reordered keys must NOT bump version (prevents ping-pong loops)
+      const beforeVer = read8081.json.version as number;
+      const noopRes = await callMiddleware(serverPort8080, "POST", "/", {
+        baseVersion: beforeVer,
+        resetEpoch: resetRes.json.resetEpoch,
+        data: {
+          leaves: [{ status: "Pending", applicant: "Rithish", id: "lv-1" }],
+          students: [{ name: "Rithish", id: "stu-1" }],
+          staff: [{ name: "Priya", id: "stf-1" }],
+        },
+      });
+      expect(noopRes.json.version).toBe(beforeVer);
     } finally {
       try {
         fs.unlinkSync(tmpFile);
