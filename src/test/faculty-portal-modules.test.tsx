@@ -147,6 +147,19 @@ describe("Faculty Dashboard – New Modules, Settings Replacement & Class Teache
   });
 
   it("publishes class-teacher notices visible only to relevant class students/parents and shows Admin notices to faculty", () => {
+    function ChildSwitchControl() {
+      const { setActiveChild } = useErp();
+      return (
+        <button
+          type="button"
+          data-testid="test-switch-ananya"
+          onClick={() => setActiveChild("stu-2")}
+        >
+          Switch Ananya
+        </button>
+      );
+    }
+
     act(() => {
       root.render(
         <ErpProvider>
@@ -156,6 +169,7 @@ describe("Faculty Dashboard – New Modules, Settings Replacement & Class Teache
               <FacultyNoticeBoardView />
             </div>
             <div data-testid="student-portal-box">
+              <ChildSwitchControl />
               <StudentPortal />
             </div>
           </div>
@@ -202,9 +216,9 @@ describe("Faculty Dashboard – New Modules, Settings Replacement & Class Teache
     expect(studentBox.textContent).not.toContain("Class VI - B Science Herbarium Kit Submission");
     expect(studentBox.textContent).not.toContain("Faculty Academic Review & CBSE Audit Briefing");
 
-    // Switch sibling from Aditya (Class X - A) to Ananya (Class VI - B) -> Class X - A notice hidden, Class VI - B notice shown
-    const ananyaSwitch = Array.from(studentBox.querySelectorAll("button")).find(
-      (b) => b.textContent?.trim() === "Ananya",
+    // Switch active child from Aditya (Class X - A) to Ananya (Class VI - B) -> Class X - A notice hidden, Class VI - B notice shown
+    const ananyaSwitch = studentBox.querySelector(
+      '[data-testid="test-switch-ananya"]',
     ) as HTMLButtonElement;
     act(() => {
       ananyaSwitch.click();

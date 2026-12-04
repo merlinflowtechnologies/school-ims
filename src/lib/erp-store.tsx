@@ -293,9 +293,15 @@ function normalizeStudentProfiles(students?: StudentProfile[]): StudentProfile[]
 }
 
 function hasNoticePrioritySeed(notices?: NoticeItem[]): boolean {
+  if (!Array.isArray(notices)) return false;
+  const seenKeys = new Set<string>();
+  for (const n of notices) {
+    const key = `${n.title.trim().toLowerCase()}::${n.className ?? ""}`;
+    if (seenKeys.has(key)) return false;
+    seenKeys.add(key);
+  }
   return (
-    Array.isArray(notices) &&
-    notices.some((n) => n.id === "not-4") &&
+    notices.some((n) => n.id === "not-4" && n.audience === "Faculty") &&
     notices.some((n) => n.id === "not-7") &&
     notices.every(
       (n) =>
@@ -311,15 +317,35 @@ function hasNoticePrioritySeed(notices?: NoticeItem[]): boolean {
 function normalizeNotices(notices?: NoticeItem[]): NoticeItem[] {
   if (!Array.isArray(notices) || notices.length === 0) return INITIAL_NOTICES;
   const seedById = new Map(INITIAL_NOTICES.map((n) => [n.id, n]));
-  const updated = notices.map((n) => ({
-    ...n,
-    priority:
-      n.priority ??
-      seedById.get(n.id)?.priority ??
-      (n.category === "Exam" ? "High" : n.category === "Fee" ? "Medium" : "Low"),
-  }));
+  const seenIds = new Set<string>();
+  const seenTitleKeys = new Set<string>();
+  const updated: NoticeItem[] = [];
+
+  for (const n of notices) {
+    // Remap legacy pre-merge not-4 ("Science & Maths Practical...") to not-7 so Faculty not-4 can populate without duplicate cards.
+    const remapped =
+      n.id === "not-4" && n.title === "Science & Maths Practical Record Verification"
+        ? { ...n, id: "not-7" }
+        : n;
+    const titleKey = `${remapped.title.trim().toLowerCase()}::${remapped.className ?? ""}`;
+    if (seenIds.has(remapped.id) || seenTitleKeys.has(titleKey)) continue;
+    seenIds.add(remapped.id);
+    seenTitleKeys.add(titleKey);
+    const seed = seedById.get(remapped.id);
+    updated.push({
+      ...remapped,
+      audience: seed?.audience ?? remapped.audience,
+      priority:
+        remapped.priority ??
+        seed?.priority ??
+        (remapped.category === "Exam" ? "High" : remapped.category === "Fee" ? "Medium" : "Low"),
+    });
+  }
+
   const missingSeeds = INITIAL_NOTICES.filter(
-    (seed) => !updated.some((u) => u.id === seed.id),
+    (seed) =>
+      !seenIds.has(seed.id) &&
+      !seenTitleKeys.has(`${seed.title.trim().toLowerCase()}::${seed.className ?? ""}`),
   );
   return [...updated, ...missingSeeds];
 }

@@ -25,7 +25,6 @@ import {
   Sparkles,
   Upload,
   UserRound,
-  Users,
 } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell, type NavItem } from "@/components/AppShell";
@@ -124,7 +123,6 @@ function StudentPortal() {
     school,
     session,
     students,
-    setActiveChild,
     attendance,
     homework,
     toggleStudentHomeworkReview,
@@ -234,26 +232,6 @@ function StudentPortal() {
       onTabChange={setTab}
       onOpenNotifications={() => setTab("notifications")}
       notificationBadgeCount={unreadNotificationsCount}
-      headerRight={
-        <div className="flex items-center gap-1 rounded-xl bg-white/10 p-1">
-          <Users className="mx-1 h-3.5 w-3.5 text-brand-gold" />
-          {students.slice(0, 2).map((child) => (
-            <button
-              key={child.id}
-              type="button"
-              onClick={() => setActiveChild(child.id)}
-              className={cn(
-                "rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors",
-                activeChild.id === child.id
-                  ? "bg-brand-gold text-brand-gold-foreground"
-                  : "text-primary-foreground/80 hover:text-primary-foreground",
-              )}
-            >
-              {child.name.split(" ")[0]}
-            </button>
-          ))}
-        </div>
-      }
     >
       {tab === "home" && (
         <div className="space-y-5">
