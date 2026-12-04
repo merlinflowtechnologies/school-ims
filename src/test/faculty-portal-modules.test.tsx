@@ -455,4 +455,60 @@ describe("Faculty Dashboard – New Modules, Settings Replacement & Class Teache
     expect(container.textContent).toContain("Covering: Ramesh Verma");
     expect(container.textContent).toContain("Attending parent orientation");
   });
+
+  it("populates full academic year months and allows adding events when calendar starts empty", () => {
+    act(() => {
+      root.render(
+        <ErpProvider initialData={DEFAULT_STATE}>
+          <FacultyAcademicCalendarView />
+        </ErpProvider>,
+      );
+    });
+
+    const monthSelect = container.querySelector(
+      'select[aria-label="Filter calendar by month"]',
+    ) as HTMLSelectElement;
+    // "All Months" + 12 Academic Year months (Apr 2026 .. Mar 2027)
+    expect(monthSelect.options.length).toBe(13);
+    expect(Array.from(monthSelect.options).map((o) => o.textContent)).toEqual(
+      expect.arrayContaining(["All Months", "April 2026", "December 2026", "March 2027"]),
+    );
+
+    const addBtn = Array.from(container.querySelectorAll("button")).find((b) =>
+      b.textContent?.includes("Add Event"),
+    ) as HTMLButtonElement;
+    act(() => {
+      addBtn.click();
+    });
+
+    const titleInput = container.querySelector(
+      'input[aria-label="Calendar event title"]',
+    ) as HTMLInputElement;
+    const catSelect = container.querySelector(
+      'select[aria-label="Calendar event category"]',
+    ) as HTMLSelectElement;
+    const dateInput = container.querySelector(
+      'input[aria-label="Calendar event start date"]',
+    ) as HTMLInputElement;
+    act(() => {
+      setInputValue(titleInput, "Science Olympiad Screening");
+      setSelectValue(catSelect, "Exam");
+      setInputValue(dateInput, "2027-01-20");
+    });
+
+    const saveBtn = Array.from(container.querySelectorAll("button")).find((b) =>
+      b.textContent?.includes("Save to Calendar"),
+    ) as HTMLButtonElement;
+    act(() => {
+      saveBtn.click();
+    });
+
+    expect(container.textContent).toContain("Science Olympiad Screening");
+    expect(container.textContent).toContain("1 Scheduled Items");
+
+    act(() => {
+      setSelectValue(monthSelect, "2027-01");
+    });
+    expect(container.textContent).toContain("Science Olympiad Screening");
+  });
 });

@@ -705,6 +705,7 @@ interface ErpContextValue extends ErpDataState {
   }) => void;
   addTimetableSlot: (input: Omit<TimetableSlot, "id">) => TimetableSlot;
   generateTeacherTimetable: (teacherName?: string) => TimetableSlot[];
+  addAcademicCalendarEvent: (input: Omit<AcademicCalendarEvent, "id">) => AcademicCalendarEvent;
   createSubstitution: (input: {
     date: string;
     slotId: string;
@@ -3396,6 +3397,32 @@ export function ErpProvider({
     return generated;
   };
 
+  const addAcademicCalendarEvent = (
+    input: Omit<AcademicCalendarEvent, "id">,
+  ): AcademicCalendarEvent => {
+    const created: AcademicCalendarEvent = {
+      ...input,
+      id: `cal-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+    };
+    setState((prev) => ({
+      ...prev,
+      academicCalendar: [...(prev.academicCalendar ?? DEFAULT_STATE.academicCalendar), created],
+      notifications: [
+        {
+          id: `notif-cal-${created.id}`,
+          category: "Academics",
+          title: `Calendar ${created.category}: ${created.title}`,
+          body: `${created.date}${created.endDate ? ` – ${created.endDate}` : ""} • ${created.description}`,
+          time: "Just now",
+          read: false,
+          target: "alerts",
+        },
+        ...prev.notifications,
+      ],
+    }));
+    return created;
+  };
+
   const createSubstitution = (input: {
     date: string;
     slotId: string;
@@ -3811,6 +3838,7 @@ export function ErpProvider({
         addLibraryBook,
         addTimetableSlot,
         generateTeacherTimetable,
+        addAcademicCalendarEvent,
         createSubstitution,
         updateSubstitution,
         submitSupportTicket,
