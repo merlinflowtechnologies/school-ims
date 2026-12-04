@@ -139,14 +139,14 @@ function StudentPortal() {
 
   useEffect(() => {
     if (!hydrated) return;
-    if (!session || !isPortalRoleEnabled(session.role)) {
+    if (!session || !isPortalRoleEnabled(session.role) || students.length === 0) {
       navigate({ to: "/", replace: true });
       return;
     }
     if (session.role !== "student") {
       navigate({ to: getPortalRouteForRole(session.role), replace: true });
     }
-  }, [hydrated, session, navigate]);
+  }, [hydrated, session, students.length, navigate]);
   const [tab, setTab] = useState("home");
   const [profileSub, setProfileSub] = useState<"profile" | "settings">("profile");
   const [moreSvc, setMoreSvc] = useState<StudentServiceId>("idcard");
@@ -156,9 +156,14 @@ function StudentPortal() {
   const [uploadFileData, setUploadFileData] = useState<
     Record<string, { url: string; mimeType: string }>
   >({});
+  const [serviceBackTab, setServiceBackTab] = useState<"home" | "alerts">("home");
 
   const activeChild =
-    students.find((s) => s.id === session?.activeChildId) ?? students[0]!;
+    students.find((s) => s.id === session?.activeChildId) ?? students[0] ?? null;
+
+  if (!activeChild) {
+    return null;
+  }
 
   const prioritizedNotices = sortNoticesByPriority(
     notices.filter((n) => {
@@ -171,7 +176,6 @@ function StudentPortal() {
     noticeFilter === "All"
       ? prioritizedNotices
       : prioritizedNotices.filter((n) => matchesPriorityTier(n.priority, noticeFilter));
-  const [serviceBackTab, setServiceBackTab] = useState<"home" | "alerts">("home");
   const openMore = (svc: StudentServiceId, from: "home" | "alerts" = "home") => {
     setMoreSvc(svc);
     setServiceBackTab(from);
@@ -209,9 +213,13 @@ function StudentPortal() {
   const pendingHw = childHomework.filter((h) => h.reviewStatus !== "done" && !h.completed).length;
   const inReviewHw = childHomework.filter((h) => h.reviewStatus === "in_review").length;
   const childResults = results.filter((r) => r.studentId === activeChild.id);
-  const latestResult = childResults.at(-1) ?? results[0]!;
-  const totalMarks = latestResult.subjects.reduce((sum, s) => sum + s.marks, 0);
-  const maxMarks = latestResult.subjects.reduce((sum, s) => sum + s.maxMarks, 0);
+  const latestResult = childResults.at(-1) ?? results[0] ?? null;
+  const totalMarks = latestResult
+    ? latestResult.subjects.reduce((sum, s) => sum + s.marks, 0)
+    : 0;
+  const maxMarks = latestResult
+    ? latestResult.subjects.reduce((sum, s) => sum + s.maxMarks, 0)
+    : 0;
   const pct = maxMarks > 0 ? ((totalMarks / maxMarks) * 100).toFixed(1) : "0.0";
   const overallGrade = maxMarks > 0 ? calculateGrade(totalMarks, maxMarks) : "—";
 
@@ -327,7 +335,7 @@ function StudentPortal() {
               </div>
               <p className="mt-1 font-display text-2xl font-extrabold text-primary">{pct}%</p>
               <p className="mt-0.5 text-[11px] text-muted-foreground">
-                Term II &bull; Grade {overallGrade} &rarr;
+                {latestResult ? `${latestResult.examCode} • Grade ${overallGrade}` : "No exams yet"} &rarr;
               </p>
             </button>
           </div>
@@ -355,15 +363,24 @@ function StudentPortal() {
                 </button>
               </div>
               <div className="space-y-2">
-                {timetable.slice(0, 3).map((slot) => (
-                  <div key={slot.id} className="flex items-center justify-between rounded-xl bg-secondary/60 px-3.5 py-2.5">
-                    <div>
-                      <p className="text-sm font-semibold">{slot.subject}</p>
-                      <p className="text-xs text-muted-foreground">{slot.time} • {slot.room}</p>
-                    </div>
-                    <span className="text-xs font-medium text-muted-foreground">{slot.teacher}</span>
-                  </div>
-                ))}
+                {timetable.filter((slot) => !slot.className || slot.className === activeChild.className).length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
+                    No timetable slots scheduled yet.
+                  </p>
+                ) : (
+                  timetable
+                    .filter((slot) => !slot.className || slot.className === activeChild.className)
+                    .slice(0, 3)
+                    .map((slot) => (
+                      <div key={slot.id} className="flex items-center justify-between rounded-xl bg-secondary/60 px-3.5 py-2.5">
+                        <div>
+                          <p className="text-sm font-semibold">{slot.subject}</p>
+                          <p className="text-xs text-muted-foreground">{slot.time} • {slot.room}</p>
+                        </div>
+                        <span className="text-xs font-medium text-muted-foreground">{slot.teacher}</span>
+                      </div>
+                    ))
+                )}
               </div>
             </div>
 
@@ -375,31 +392,37 @@ function StudentPortal() {
                 </button>
               </div>
               <div className="space-y-2.5">
-                {prioritizedNotices.slice(0, 3).map((n) => (
-                  <div
-                    key={n.id}
-                    className={cn(
-                      "rounded-xl border border-border p-3",
-                      NOTICE_PRIORITY_BADGE[n.priority].border,
-                    )}
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex min-w-0 items-center gap-1.5">
-                        <span
-                          className={cn(
-                            "shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold",
-                            NOTICE_PRIORITY_BADGE[n.priority].badge,
-                          )}
-                        >
-                          {n.priority}
-                        </span>
-                        <p className="truncate text-sm font-semibold">{n.title}</p>
+                {prioritizedNotices.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
+                    No notices published yet.
+                  </p>
+                ) : (
+                  prioritizedNotices.slice(0, 3).map((n) => (
+                    <div
+                      key={n.id}
+                      className={cn(
+                        "rounded-xl border border-border p-3",
+                        NOTICE_PRIORITY_BADGE[n.priority].border,
+                      )}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <span
+                            className={cn(
+                              "shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold",
+                              NOTICE_PRIORITY_BADGE[n.priority].badge,
+                            )}
+                          >
+                            {n.priority}
+                          </span>
+                          <p className="truncate text-sm font-semibold">{n.title}</p>
+                        </div>
+                        <span className="text-[11px] text-muted-foreground">{n.date}</span>
                       </div>
-                      <span className="text-[11px] text-muted-foreground">{n.date}</span>
+                      <p className="mt-1 text-xs text-muted-foreground">{n.body}</p>
                     </div>
-                    <p className="mt-1 text-xs text-muted-foreground">{n.body}</p>
-                  </div>
-                ))}
+                  ))
+                )}
               </div>
             </div>
           </div>

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as XLSX from "xlsx";
 import { FacultyMarksEntryView } from "@/components/FacultyMarksEntryView";
 import { INITIAL_STUDENTS } from "@/lib/erp-seed";
-import { ErpProvider } from "@/lib/erp-store";
+import { DEMO_SEED_STATE, ErpProvider } from "@/lib/erp-store";
 import { buildMarksTemplateBytes, parseMarksExcelBuffer } from "@/lib/marks-excel";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -106,7 +106,7 @@ describe("Marks Entry & Excel auto-fill", () => {
   it("renders Class, Subject, 2 Terms, 4 FAs, and auto-fills student inputs upon Excel upload", async () => {
     act(() => {
       root.render(
-        <ErpProvider>
+        <ErpProvider initialData={DEMO_SEED_STATE}>
           <FacultyMarksEntryView />
         </ErpProvider>,
       );
@@ -174,7 +174,7 @@ describe("Marks Entry & Excel auto-fill", () => {
         ?.click();
     });
 
-    const savedState = JSON.parse(window.localStorage.getItem("merlinflow_erp_v17") ?? "{}");
+    const savedState = JSON.parse(window.localStorage.getItem("merlinflow_erp_fresh_v1") ?? "{}");
     const savedFa4 = (savedState.faMarks as Array<{ id: string; marks: number }>).find(
       (m) => m.id === "stu-1__Science__Term II__FA 4",
     );

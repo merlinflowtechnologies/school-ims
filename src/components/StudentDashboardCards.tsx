@@ -14,10 +14,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { EXAM_SCHEDULE, LMS_MODULES, ONLINE_CLASSES } from "@/lib/erp-services-data";
 import { useErp } from "@/lib/erp-store";
 import type { StudentProfile } from "@/lib/erp-types";
-import { cn } from "@/lib/utils";
 
 interface StudentDashboardCardsProps {
   student: StudentProfile;
@@ -40,7 +38,7 @@ export function StudentDashboardCards({
   onOpenResults,
   onOpenHallTicket,
 }: StudentDashboardCardsProps) {
-  const { assignments, materials, quizAttempts } = useErp();
+  const { assignments, materials, quizAttempts, onlineClasses, lessonPlans, hallTickets } = useErp();
 
   const classAssignments = assignments.filter((a) => a.className === student.className);
   const pendingCount = classAssignments.filter((a) => a.status === "Pending").length;
@@ -51,14 +49,19 @@ export function StudentDashboardCards({
     return rank[a.status] - rank[b.status];
   });
 
-  const totalCompletedLessons = LMS_MODULES.reduce((sum, m) => sum + m.completedLessons, 0);
-  const totalLessons = LMS_MODULES.reduce((sum, m) => sum + m.totalLessons, 0);
+  const classPlans = lessonPlans.filter((p) => p.className === student.className);
   const lmsCompletionPct =
-    totalLessons > 0 ? Math.round((totalCompletedLessons / totalLessons) * 100) : 0;
+    classPlans.length > 0
+      ? Math.round(classPlans.reduce((sum, p) => sum + p.progress, 0) / classPlans.length)
+      : 0;
   const studentQuizzesCount = quizAttempts.filter((a) => a.studentId === student.id).length;
 
-  const nextExam = EXAM_SCHEDULE[0]!;
-  const upcomingLive = ONLINE_CLASSES[0];
+  const classOnline = onlineClasses.filter(
+    (oc) => !oc.className || oc.className === student.className,
+  );
+  const upcomingLive = classOnline[0];
+  const studentTicket = hallTickets.find((t) => t.studentId === student.id) ?? null;
+  const isTicketReleased = studentTicket?.status === "Released";
 
   return (
     <div className="min-w-0 space-y-4">
@@ -91,47 +94,53 @@ export function StudentDashboardCards({
           </div>
 
           <div className="space-y-2">
-            {sortedAssignments.slice(0, 3).map((item) => (
-              <div
-                key={item.id}
-                className="flex min-w-0 items-center justify-between gap-2 rounded-xl border border-border/80 bg-background p-2.5"
-              >
-                <div className="min-w-0 flex-1 space-y-0.5">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] font-bold text-primary">
-                      {item.subject}
-                    </span>
-                    <span className="text-[10px] font-medium text-muted-foreground">
-                      {item.maxMarks} Marks &bull; Due {item.dueDate}
-                    </span>
+            {sortedAssignments.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
+                No assignments posted yet for {student.className}.
+              </p>
+            ) : (
+              sortedAssignments.slice(0, 3).map((item) => (
+                <div
+                  key={item.id}
+                  className="flex min-w-0 items-center justify-between gap-2 rounded-xl border border-border/80 bg-background p-2.5"
+                >
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] font-bold text-primary">
+                        {item.subject}
+                      </span>
+                      <span className="text-[10px] font-medium text-muted-foreground">
+                        {item.maxMarks} Marks &bull; Due {item.dueDate}
+                      </span>
+                    </div>
+                    <p className="truncate text-xs font-bold text-foreground">{item.title}</p>
                   </div>
-                  <p className="truncate text-xs font-bold text-foreground">{item.title}</p>
-                </div>
 
-                {item.status === "Graded" ? (
-                  <span className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-kpi-mint px-2.5 py-1.5 text-[11px] font-bold text-status-present">
-                    <CheckCircle2 className="h-3.5 w-3.5" /> {item.obtainedMarks ?? item.maxMarks}/
-                    {item.maxMarks}
-                  </span>
-                ) : item.status === "Submitted" ? (
-                  <button
-                    type="button"
-                    onClick={onOpenAssignments}
-                    className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-lg bg-sky-100 px-2.5 text-[11px] font-bold text-sky-800"
-                  >
-                    <Clock className="h-3 w-3" /> Submitted
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={onOpenAssignments}
-                    className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-lg bg-primary px-2.5 text-[11px] font-bold text-primary-foreground"
-                  >
-                    <Send className="h-3 w-3" /> Submit
-                  </button>
-                )}
-              </div>
-            ))}
+                  {item.status === "Graded" ? (
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-kpi-mint px-2.5 py-1.5 text-[11px] font-bold text-status-present">
+                      <CheckCircle2 className="h-3.5 w-3.5" /> {item.obtainedMarks ?? item.maxMarks}/
+                      {item.maxMarks}
+                    </span>
+                  ) : item.status === "Submitted" ? (
+                    <button
+                      type="button"
+                      onClick={onOpenAssignments}
+                      className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-lg bg-sky-100 px-2.5 text-[11px] font-bold text-sky-800"
+                    >
+                      <Clock className="h-3 w-3" /> Submitted
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={onOpenAssignments}
+                      className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-lg bg-primary px-2.5 text-[11px] font-bold text-primary-foreground"
+                    >
+                      <Send className="h-3 w-3" /> Submit
+                    </button>
+                  )}
+                </div>
+              ))
+            )}
           </div>
         </section>
 
@@ -185,25 +194,28 @@ export function StudentDashboardCards({
           )}
 
           <div className="space-y-2">
-            {LMS_MODULES.slice(0, 3).map((mod) => {
-              const modPct = Math.round((mod.completedLessons / mod.totalLessons) * 100);
-              return (
-                <div key={mod.id} className="space-y-1 rounded-xl bg-secondary/50 p-2.5">
+            {classPlans.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-border p-3 text-center text-xs text-muted-foreground">
+                No syllabus units or live classes added yet.
+              </p>
+            ) : (
+              classPlans.slice(0, 3).map((plan) => (
+                <div key={plan.id} className="space-y-1 rounded-xl bg-secondary/50 p-2.5">
                   <div className="flex items-center justify-between gap-2 text-xs">
                     <span className="truncate font-bold text-foreground">
-                      {mod.subject}: {mod.currentUnit}
+                      {plan.subject}: {plan.unit}
                     </span>
-                    <span className="shrink-0 font-bold text-primary">{modPct}%</span>
+                    <span className="shrink-0 font-bold text-primary">{plan.progress}%</span>
                   </div>
                   <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
                     <div
                       className="h-full rounded-full bg-primary"
-                      style={{ width: `${modPct}%` }}
+                      style={{ width: `${plan.progress}%` }}
                     />
                   </div>
                 </div>
-              );
-            })}
+              ))
+            )}
           </div>
 
           <div className="grid grid-cols-2 gap-2">
@@ -227,7 +239,7 @@ export function StudentDashboardCards({
         </section>
       </div>
 
-      {/* 3. EXAM DETAILS & SCHEDULE DASHBOARD CARD */}
+      {/* 3. EXAM DETAILS & HALL TICKET DASHBOARD CARD */}
       <section
         aria-label="Exam details and schedule"
         className="min-w-0 overflow-hidden rounded-2xl border border-border bg-surface p-4 space-y-3 shadow-2xs"
@@ -242,50 +254,39 @@ export function StudentDashboardCards({
                 Exam Details &amp; Schedule
               </h3>
               <p className="text-[11px] text-muted-foreground">
-                {nextExam.examTitle} &bull; Seat {nextExam.seatNo} &bull; Cumulative {latestPct}%
-                (Grade {latestGrade})
+                Cumulative {latestPct}% (Grade {latestGrade})
               </p>
             </div>
           </div>
-          <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
-            Hall Ticket Ready
+          <span
+            className={
+              isTicketReleased
+                ? "rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800"
+                : "rounded-full bg-secondary px-2.5 py-0.5 text-[11px] font-bold text-muted-foreground"
+            }
+          >
+            {isTicketReleased ? "Hall Ticket Released" : "Awaiting Hall Ticket"}
           </span>
         </div>
 
-        {/* Highlight Next Upcoming Exam */}
-        <div className="rounded-xl bg-primary p-3 text-primary-foreground">
-          <div className="flex items-center justify-between gap-2 text-[11px] text-brand-gold font-bold">
-            <span>Next Scheduled Exam</span>
-            <span>{nextExam.date}</span>
-          </div>
-          <p className="mt-0.5 font-display text-sm font-bold">
-            {nextExam.subject} &bull; {nextExam.time}
-          </p>
-          <p className="mt-0.5 text-[11px] text-primary-foreground/80">
-            {nextExam.room} &bull; {nextExam.syllabus}
-          </p>
-        </div>
-
-        {/* Upcoming Papers Grid */}
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-          {EXAM_SCHEDULE.slice(0, 3).map((ex, idx) => (
-            <div
-              key={ex.id}
-              className={cn(
-                "rounded-xl border border-border p-2.5 text-xs",
-                idx === 0 ? "bg-kpi-sky/35" : "bg-background",
-              )}
-            >
-              <div className="flex items-center justify-between gap-1">
-                <span className="font-extrabold text-foreground">{ex.subject}</span>
-                <span className="font-semibold text-primary">{ex.date}</span>
-              </div>
-              <p className="mt-0.5 text-[11px] text-muted-foreground">
-                {ex.time} &bull; {ex.room}
-              </p>
+        {isTicketReleased && studentTicket ? (
+          <div className="rounded-xl bg-primary p-3 text-primary-foreground">
+            <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-brand-gold">
+              <span>{studentTicket.examTitle}</span>
+              <span>{studentTicket.examSchedule.length} Exams</span>
             </div>
-          ))}
-        </div>
+            <p className="mt-0.5 font-display text-sm font-bold">
+              Roll {studentTicket.rollNo} &bull; Ticket {studentTicket.hallTicketNo}
+            </p>
+            <p className="mt-0.5 text-[11px] text-primary-foreground/80">
+              {studentTicket.examCenter}
+            </p>
+          </div>
+        ) : (
+          <p className="rounded-xl border border-dashed border-border p-3 text-center text-xs text-muted-foreground">
+            Exam marks &amp; hall tickets will appear here once published by your Class Teacher.
+          </p>
+        )}
 
         <div className="grid grid-cols-2 gap-2">
           <Button
@@ -294,14 +295,14 @@ export function StudentDashboardCards({
             onClick={onOpenHallTicket}
             className="min-h-10 rounded-xl text-xs font-bold"
           >
-            <FileCheck2 className="mr-1.5 h-3.5 w-3.5" /> Hall Ticket ({EXAM_SCHEDULE.length})
+            <FileCheck2 className="mr-1.5 h-3.5 w-3.5" /> Hall Ticket
           </Button>
           <Button
             type="button"
             onClick={onOpenResults}
             className="min-h-10 rounded-xl text-xs font-bold"
           >
-            <Award className="mr-1.5 h-3.5 w-3.5" /> 4 FAs &amp; 2 SAs
+            <Award className="mr-1.5 h-3.5 w-3.5" /> Report Cards
           </Button>
         </div>
       </section>

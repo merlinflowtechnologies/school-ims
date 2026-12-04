@@ -24,14 +24,7 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
-import {
-  EXAM_SCHEDULE,
-  LMS_MODULES,
-  ONLINE_CLASSES,
-  type LeaveRequestItem,
-  type LibraryBook,
-  type StudyMaterial,
-} from "@/lib/erp-services-data";
+import { type LeaveRequestItem, type LibraryBook, type StudyMaterial } from "@/lib/erp-services-data";
 import { SCHOOL_SUBJECTS } from "@/lib/erp-seed";
 import { useErp } from "@/lib/erp-store";
 import { readFileAsDataOrBlobUrl } from "@/lib/file-utils";
@@ -93,7 +86,23 @@ export function StudentMoreServices({
     facultyQuizAttempts,
     submitQuizAttempt,
     hallTickets: rawHallTickets,
+    onlineClasses: rawOnlineClasses,
+    lessonPlans: rawLessonPlans,
   } = useErp();
+  const onlineClasses = useMemo(
+    () =>
+      (Array.isArray(rawOnlineClasses) ? rawOnlineClasses : []).filter(
+        (oc) => !oc.className || oc.className === student.className,
+      ),
+    [rawOnlineClasses, student.className],
+  );
+  const lessonPlans = useMemo(
+    () =>
+      (Array.isArray(rawLessonPlans) ? rawLessonPlans : []).filter(
+        (lp) => lp.className === student.className,
+      ),
+    [rawLessonPlans, student.className],
+  );
   const leaves = useMemo(() => (Array.isArray(rawLeaves) ? rawLeaves : []), [rawLeaves]);
   const libraryBooks = useMemo(
     () => (Array.isArray(rawLibraryBooks) ? rawLibraryBooks : []),
@@ -441,6 +450,11 @@ export function StudentMoreServices({
                         <p className="font-semibold">{l.type} • {l.fromDate} → {l.toDate}</p>
                         <p className="text-xs text-muted-foreground">{l.reason}</p>
                         {l.details && <p className="text-[11px] text-muted-foreground">{l.details}</p>}
+                        {l.approvingAuthority && (
+                          <p className="text-[11px] font-medium text-muted-foreground">
+                            Approving Authority: {l.approvingAuthority}
+                          </p>
+                        )}
                       </div>
                       <span
                         className={cn(
@@ -1068,26 +1082,32 @@ export function StudentMoreServices({
                 <p className="text-xs text-muted-foreground">Interactive subject sessions for {student.className}</p>
               </div>
               <span className="rounded-full bg-kpi-sky px-2.5 py-0.5 text-xs font-bold text-primary">
-                {ONLINE_CLASSES.length} Scheduled
+                {onlineClasses.length} Scheduled
               </span>
             </div>
             <div className="space-y-2">
-              {ONLINE_CLASSES.map((oc) => (
-                <div key={oc.id} className="flex items-center justify-between gap-2 rounded-xl border border-border bg-background p-3">
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-bold">{oc.title}</p>
-                    <p className="text-xs text-muted-foreground">{oc.time} &bull; {oc.platform}</p>
+              {onlineClasses.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
+                  No online classes scheduled yet for {student.className}.
+                </p>
+              ) : (
+                onlineClasses.map((oc) => (
+                  <div key={oc.id} className="flex items-center justify-between gap-2 rounded-xl border border-border bg-background p-3">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold">{oc.title}</p>
+                      <p className="text-xs text-muted-foreground">{oc.time} &bull; {oc.platform}</p>
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => toast.info(`Joining ${oc.platform}: ${oc.title}`)}
+                      className="min-h-9 shrink-0 rounded-lg"
+                    >
+                      <Video className="mr-1.5 h-3.5 w-3.5" /> Join
+                    </Button>
                   </div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={() => toast.info(`Joining ${oc.platform}: ${oc.title}`)}
-                    className="min-h-9 shrink-0 rounded-lg"
-                  >
-                    <Video className="mr-1.5 h-3.5 w-3.5" /> Join
-                  </Button>
-                </div>
-              ))}
+                ))
+              )}
             </div>
           </div>
 
@@ -1095,7 +1115,7 @@ export function StudentMoreServices({
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h3 className="font-display text-base font-bold">Subject LMS Modules</h3>
-                <p className="text-xs text-muted-foreground">Chapter progress &amp; digital resources across all 7 subjects</p>
+                <p className="text-xs text-muted-foreground">Chapter progress &amp; syllabus shared by teachers</p>
               </div>
               <button
                 type="button"
@@ -1106,39 +1126,44 @@ export function StudentMoreServices({
               </button>
             </div>
             <div className="space-y-2.5">
-              {LMS_MODULES.map((mod) => {
-                const modPct = Math.round((mod.completedLessons / mod.totalLessons) * 100);
-                const subMaterials = materials.filter((m) => m.subject === mod.subject).length;
-                return (
-                  <div key={mod.id} className="space-y-2 rounded-xl border border-border bg-background p-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="rounded-full bg-secondary px-2 py-0.5 text-[11px] font-bold text-primary">
-                            {mod.subject}
-                          </span>
-                          <span className="text-[11px] text-muted-foreground">{mod.teacher}</span>
+              {lessonPlans.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
+                  No LMS modules or lesson plans added yet for {student.className}.
+                </p>
+              ) : (
+                lessonPlans.map((plan) => {
+                  const subMaterials = materials.filter((m) => m.subject === plan.subject).length;
+                  return (
+                    <div key={plan.id} className="space-y-2 rounded-xl border border-border bg-background p-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="rounded-full bg-secondary px-2 py-0.5 text-[11px] font-bold text-primary">
+                              {plan.subject}
+                            </span>
+                            <span className="text-[11px] text-muted-foreground">{plan.term}</span>
+                          </div>
+                          <p className="mt-1 text-xs font-bold text-foreground">{plan.unit}</p>
                         </div>
-                        <p className="mt-1 text-xs font-bold text-foreground">{mod.currentUnit}</p>
+                        <span className="shrink-0 text-xs font-extrabold text-primary">{plan.progress}%</span>
                       </div>
-                      <span className="shrink-0 text-xs font-extrabold text-primary">{modPct}%</span>
+                      <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
+                        <div className="h-full rounded-full bg-primary" style={{ width: `${plan.progress}%` }} />
+                      </div>
+                      <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                        <span>Target: {plan.targetDate} &bull; {subMaterials} Files</span>
+                        <button
+                          type="button"
+                          onClick={() => setActive("quiz")}
+                          className="font-bold text-primary hover:underline"
+                        >
+                          Practice Quiz &rarr;
+                        </button>
+                      </div>
                     </div>
-                    <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
-                      <div className="h-full rounded-full bg-primary" style={{ width: `${modPct}%` }} />
-                    </div>
-                    <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-                      <span>{mod.completedLessons}/{mod.totalLessons} Lessons &bull; {subMaterials} Files</span>
-                      <button
-                        type="button"
-                        onClick={() => setActive("quiz")}
-                        className="font-bold text-primary hover:underline"
-                      >
-                        Practice Quiz &rarr;
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
+                  );
+                })
+              )}
             </div>
           </div>
         </div>
@@ -1148,48 +1173,42 @@ export function StudentMoreServices({
         <div className="space-y-4">
           <div className="rounded-2xl bg-primary p-4 text-primary-foreground space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-brand-gold">Upcoming Board Assessment</span>
+              <span className="text-xs font-bold text-brand-gold">Examination &amp; Admit Status</span>
               <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-bold">
-                {EXAM_SCHEDULE.length} Papers
+                {studentHallTicket?.status === "Released" ? "Hall Ticket Released" : "Pending"}
               </span>
             </div>
-            <h3 className="font-display text-lg font-bold">Term Exam – II / Pre-Board Schedule</h3>
+            <h3 className="font-display text-lg font-bold">
+              {studentHallTicket?.examTitle ?? "Term Examination Details"}
+            </h3>
             <p className="text-xs text-primary-foreground/85">
-              {student.name} &bull; {student.className} &bull; Roll No: {student.rollNo} &bull; Seat {EXAM_SCHEDULE[0]?.seatNo}
+              {student.name} &bull; {student.className} &bull; Roll No: {student.rollNo}
+              {studentHallTicket?.hallTicketNo ? ` • Ticket ${studentHallTicket.hallTicketNo}` : ""}
             </p>
           </div>
 
           <div className="rounded-2xl border border-border bg-surface p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <h4 className="font-display text-base font-bold">Exam Timetable &amp; Syllabus</h4>
+              <h4 className="font-display text-base font-bold">Hall Ticket &amp; Exam Access</h4>
               <Button size="sm" variant="outline" onClick={() => setActive("hallticket")}>
-                <FileCheck2 className="mr-1.5 h-3.5 w-3.5" /> Hall Ticket
+                <FileCheck2 className="mr-1.5 h-3.5 w-3.5" /> Open Hall Ticket
               </Button>
             </div>
-            <div className="space-y-2.5">
-              {EXAM_SCHEDULE.map((ex, idx) => (
-                <div
-                  key={ex.id}
-                  className={cn(
-                    "rounded-xl border border-border p-3 space-y-1 text-sm",
-                    idx === 0 ? "border-primary/40 bg-kpi-sky/30" : "bg-background",
-                  )}
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-1.5">
-                    <span className="font-bold text-foreground">{ex.subject}</span>
-                    <span className="rounded-full bg-secondary px-2.5 py-0.5 text-[11px] font-bold text-primary">
-                      {ex.date} &bull; {ex.time}
-                    </span>
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    {ex.room} &bull; Seat {ex.seatNo} &bull; Max Marks: {ex.maxMarks}
-                  </p>
-                  <p className="text-xs font-medium text-foreground">
-                    Syllabus: <span className="text-muted-foreground">{ex.syllabus}</span>
-                  </p>
-                </div>
-              ))}
-            </div>
+            {studentHallTicket?.status === "Released" ? (
+              <div className="rounded-xl border border-primary/30 bg-kpi-sky/30 p-3 text-xs space-y-1">
+                <p className="font-bold text-foreground">{studentHallTicket.examTitle}</p>
+                <p className="text-muted-foreground">
+                  Center: {studentHallTicket.examCenter} &bull; Ticket {studentHallTicket.hallTicketNo}
+                </p>
+                {studentHallTicket.remarks && (
+                  <p className="text-muted-foreground">{studentHallTicket.remarks}</p>
+                )}
+              </div>
+            ) : (
+              <p className="rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
+                No exam schedule or hall ticket has been released yet for {student.name}.
+              </p>
+            )}
           </div>
         </div>
       )}

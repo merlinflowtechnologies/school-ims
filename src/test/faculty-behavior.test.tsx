@@ -2,7 +2,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FacultyBehaviorView } from "@/components/FacultyBehaviorView";
-import { ErpProvider } from "@/lib/erp-store";
+import { DEMO_SEED_STATE, ErpProvider } from "@/lib/erp-store";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -42,7 +42,7 @@ describe("FacultyBehaviorView", () => {
   it("logs class-wise and student-wise records with manual performance category, rating, and observation, and edits records later", () => {
     act(() => {
       root.render(
-        <ErpProvider>
+        <ErpProvider initialData={DEMO_SEED_STATE}>
           <FacultyBehaviorView />
         </ErpProvider>,
       );

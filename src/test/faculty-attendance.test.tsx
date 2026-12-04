@@ -3,7 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FacultyAttendanceView } from "@/components/FacultyAttendanceView";
 import { getLocalTodayIso, resolveTermFromDate } from "@/lib/erp-seed";
-import { ErpProvider, useErp } from "@/lib/erp-store";
+import { DEMO_SEED_STATE, ErpProvider, useErp } from "@/lib/erp-store";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -72,7 +72,7 @@ describe("FacultyAttendanceView", () => {
 
     act(() => {
       root.render(
-        <ErpProvider>
+        <ErpProvider initialData={DEMO_SEED_STATE}>
           <FacultyAttendanceView />
           <AdminApproverHarness />
         </ErpProvider>,

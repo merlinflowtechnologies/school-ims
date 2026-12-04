@@ -10,7 +10,7 @@ import { StudentMoreServices } from "@/components/StudentMoreServices";
 import { verifyCampusGeofence } from "@/lib/biometric-geo";
 import { INITIAL_STUDENTS } from "@/lib/erp-seed";
 import { INITIAL_SALARY_RECORDS } from "@/lib/erp-services-data";
-import { ErpProvider, useErp } from "@/lib/erp-store";
+import { DEMO_SEED_STATE, ErpProvider, useErp } from "@/lib/erp-store";
 import { buildSalarySlipPdfBytes } from "@/lib/pdf-preview";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -86,7 +86,7 @@ describe("Faculty Self-Service Separated Modules (Biometric, Salary, Leaves)", (
   it("renders Biometric Attendance, Salary & Payslips, and Leave Management as completely independent modules", () => {
     act(() => {
       root.render(
-        <ErpProvider>
+        <ErpProvider initialData={DEMO_SEED_STATE}>
           <FacultyMoreServices activeService="biometric" hideNav />
         </ErpProvider>,
       );
@@ -97,7 +97,7 @@ describe("Faculty Self-Service Separated Modules (Biometric, Salary, Leaves)", (
 
     act(() => {
       root.render(
-        <ErpProvider>
+        <ErpProvider initialData={DEMO_SEED_STATE}>
           <FacultyMoreServices activeService="salary" hideNav />
         </ErpProvider>,
       );
@@ -108,7 +108,7 @@ describe("Faculty Self-Service Separated Modules (Biometric, Salary, Leaves)", (
 
     act(() => {
       root.render(
-        <ErpProvider>
+        <ErpProvider initialData={DEMO_SEED_STATE}>
           <FacultyMoreServices activeService="leaves" hideNav />
         </ErpProvider>,
       );
@@ -129,7 +129,7 @@ describe("Faculty Self-Service Separated Modules (Biometric, Salary, Leaves)", (
 
     act(() => {
       root.render(
-        <ErpProvider>
+        <ErpProvider initialData={DEMO_SEED_STATE}>
           <FacultyBiometricView />
         </ErpProvider>,
       );
@@ -228,7 +228,7 @@ describe("Faculty Self-Service Separated Modules (Biometric, Salary, Leaves)", (
 
     act(() => {
       root.render(
-        <ErpProvider>
+        <ErpProvider initialData={DEMO_SEED_STATE}>
           <FacultySalaryView />
         </ErpProvider>,
       );
@@ -262,7 +262,7 @@ describe("Faculty Self-Service Separated Modules (Biometric, Salary, Leaves)", (
   it("handles Faculty leave submission with proof and Admin Approving Authority approval with remark", async () => {
     act(() => {
       root.render(
-        <ErpProvider>
+        <ErpProvider initialData={DEMO_SEED_STATE}>
           <div>
             <FacultyLeaveView />
             <AdminMoreServices activeService="payroll" hideNav />
@@ -331,7 +331,7 @@ describe("Faculty Self-Service Separated Modules (Biometric, Salary, Leaves)", (
 
     act(() => {
       root.render(
-        <ErpProvider>
+        <ErpProvider initialData={DEMO_SEED_STATE}>
           <AdminRoleToggleHarness>
             <StudentMoreServices student={targetStudent} activeService="leave" hideNav />
             <FacultyLeaveView />

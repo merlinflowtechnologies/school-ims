@@ -2,7 +2,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FacultyAssignmentsView } from "@/components/FacultyAssignmentsView";
-import { ErpProvider } from "@/lib/erp-store";
+import { DEMO_SEED_STATE, ErpProvider } from "@/lib/erp-store";
 import { buildSubmissionPdfBytes } from "@/lib/pdf-preview";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -28,7 +28,7 @@ describe("FacultyAssignmentsView", () => {
   it("shows student uploads across different classes and approves or rejects submissions", () => {
     act(() => {
       root.render(
-        <ErpProvider>
+        <ErpProvider initialData={DEMO_SEED_STATE}>
           <FacultyAssignmentsView />
         </ErpProvider>,
       );
@@ -92,7 +92,7 @@ describe("FacultyAssignmentsView", () => {
   it("creates class-wise and subject-wise assignments with manual unit and topic", () => {
     act(() => {
       root.render(
-        <ErpProvider>
+        <ErpProvider initialData={DEMO_SEED_STATE}>
           <FacultyAssignmentsView />
         </ErpProvider>,
       );
@@ -165,7 +165,7 @@ describe("FacultyAssignmentsView", () => {
 
       act(() => {
         root.render(
-          <ErpProvider>
+          <ErpProvider initialData={DEMO_SEED_STATE}>
             <FacultyAssignmentsView />
           </ErpProvider>,
         );

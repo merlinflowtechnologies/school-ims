@@ -78,7 +78,7 @@ import {
   type TeacherFeedbackItem,
 } from "./erp-services-data";
 import { resolveFacultyAccess, type ResolvedFacultyAccess } from "./faculty-access";
-import { isPortalRoleEnabled, normalizeActivePortalRole } from "./portal-routing";
+import { isPortalRoleEnabled, normalizeActivePortalRole, type ActivePortalRole } from "./portal-routing";
 import type {
   AdmissionEnquiry,
   AssignmentSubmission,
@@ -112,8 +112,7 @@ import type {
   UserRole,
 } from "./erp-types";
 
-const STORAGE_KEY = "merlinflow_erp_v17";
-const LEGACY_KEYS = ["merlinflow_erp_v16", "merlinflow_erp_v15", "merlinflow_erp_v14", "merlinflow_erp_v13", "merlinflow_erp_v12", "merlinflow_erp_v11", "merlinflow_erp_v10", "merlinflow_erp_v9", "merlinflow_erp_v8", "merlinflow_erp_v7", "merlinflow_erp_v6", "merlinflow_erp_v5", "merlinflow_erp_v4", "merlinflow_erp_v3", "merlinflow_erp_v2", "merlinflow_erp_v1"] as const;
+const STORAGE_KEY = "merlinflow_erp_fresh_v1";
 const VIEWPORT_KEY = "merlinflow_viewport_v1";
 
 export const MONTHLY_ATTENDANCE_EDIT_LIMIT = 3;
@@ -152,36 +151,8 @@ export const DEFAULT_STUDENT_SETTINGS: StudentSettings = {
   preferredLanguage: "English",
 };
 
-function hasStudentSettingsSeed(settings?: Partial<StudentSettings>): boolean {
-  return Boolean(
-    settings &&
-      settings.preferredTheme &&
-      typeof settings.examAlerts === "boolean" &&
-      typeof settings.attendanceTarget === "number",
-  );
-}
-
-function hasFullAssessmentSeed(results?: ExamResult[]): boolean {
-  if (!Array.isArray(results)) return false;
-  const required: ExamCode[] = ["FA1", "FA2", "FA3", "FA4", "SA1", "SA2"];
-  return required.every((code) =>
-    results.some(
-      (r) =>
-        r.studentId === "stu-1" &&
-        r.examCode === code &&
-        Boolean(r.category) &&
-        r.subjects.some((s) => s.subject === "Telugu") &&
-        r.subjects.some((s) => s.subject === "EVS"),
-    ),
-  );
-}
-
-function hasHomeworkReviewSeed(homework?: HomeworkItem[]): boolean {
-  return Array.isArray(homework) && homework.every((h) => Boolean(h.reviewStatus));
-}
-
 function normalizeHomeworkList(homework?: HomeworkItem[]): HomeworkItem[] {
-  if (!Array.isArray(homework)) return INITIAL_HOMEWORK;
+  if (!Array.isArray(homework)) return [];
   return homework.map((item) => {
     const reviewStatus: HomeworkReviewStatus =
       item.reviewStatus ?? (item.completed ? "done" : "pending");
@@ -193,162 +164,80 @@ function normalizeHomeworkList(homework?: HomeworkItem[]): HomeworkItem[] {
   });
 }
 
-function hasLeaveReturnDates(leaves?: LeaveRequestItem[]): boolean {
-  return Array.isArray(leaves) && leaves.length > 0;
-}
-
 function normalizeLeaves(leaves?: LeaveRequestItem[]): LeaveRequestItem[] {
-  if (!Array.isArray(leaves) || leaves.length === 0) return INITIAL_LEAVES;
+  if (!Array.isArray(leaves)) return [];
   return leaves.map((l) => ({
     ...l,
     returnDate: l.returnDate ?? l.toDate,
   }));
 }
 
-function hasSubjectMaterialsSeed(materials?: StudyMaterial[]): boolean {
-  return (
-    Array.isArray(materials) &&
-    materials.some((m) => m.subject === "Telugu") &&
-    materials.some((m) => m.subject === "EVS")
-  );
-}
-
-function hasLibraryBooksSeed(books?: LibraryBook[]): boolean {
-  return Array.isArray(books) && books.length > 0;
-}
-
-function hasDoubtTopicsSeed(doubts?: StudentDoubt[]): boolean {
-  return Array.isArray(doubts) && doubts.length > 0 && doubts.every((d) => Boolean(d.topic));
-}
-
-function hasQuizQuestionsSeed(questions?: QuizQuestion[]): boolean {
-  return (
-    Array.isArray(questions) &&
-    questions.some((q) => q.subject === "Telugu") &&
-    questions.some((q) => q.subject === "EVS") &&
-    questions.every((q) => Boolean(q.topic) && Boolean(q.explanation))
-  );
-}
-
-function hasQuizAttemptsSeed(attempts?: QuizAttempt[]): boolean {
-  return (
-    Array.isArray(attempts) &&
-    attempts.length > 0 &&
-    attempts.every((a) => typeof a.pct === "number" && Array.isArray(a.weakTopics))
-  );
-}
-
-function hasTeacherFeedbackSeed(feedbacks?: TeacherFeedbackItem[]): boolean {
-  return (
-    Array.isArray(feedbacks) &&
-    feedbacks.length > 0 &&
-    feedbacks.every((f) => Boolean(f.subject) && Boolean(f.teacherName) && Boolean(f.rating))
-  );
-}
-
-function hasGrievancesSeed(grievances?: GrievanceItem[]): boolean {
-  return Array.isArray(grievances) && grievances.length > 0;
-}
-
-function hasAssignmentsSeed(assignments?: StudentAssignment[]): boolean {
-  return (
-    Array.isArray(assignments) &&
-    assignments.length > 0 &&
-    assignments.every((a) => typeof a.maxMarks === "number" && Boolean(a.type))
-  );
-}
-
-function hasNotificationsSeed(notifications?: AppNotification[]): boolean {
-  return (
-    Array.isArray(notifications) &&
-    notifications.length > 0 &&
-    notifications.every((n) => typeof n.read === "boolean" && Boolean(n.category))
-  );
-}
-
-function hasStudentProfileSeed(students?: StudentProfile[]): boolean {
-  return (
-    Array.isArray(students) &&
-    students.length > 0 &&
-    students.some((s) => s.id === "stu-1" && Boolean(s.email) && Boolean(s.address))
-  );
-}
-
 function normalizeStudentProfiles(students?: StudentProfile[]): StudentProfile[] {
-  if (!Array.isArray(students) || students.length === 0) return INITIAL_STUDENTS;
-  const seedById = new Map(INITIAL_STUDENTS.map((s) => [s.id, s]));
-  return students.map((s) => {
-    const seed = seedById.get(s.id);
-    return {
-      ...seed,
-      ...s,
-      email: s.email ?? seed?.email ?? `${s.name.toLowerCase().replace(/\s+/g, ".")}@merlinflow.edu.in`,
-      dateOfBirth: s.dateOfBirth ?? seed?.dateOfBirth ?? "15 May 2011",
-      gender: s.gender ?? seed?.gender ?? "Not specified",
-      house: s.house ?? seed?.house ?? "Sapphire Blue",
-      address: s.address ?? seed?.address ?? "Hyderabad, Telangana",
-      guardianEmail: s.guardianEmail ?? seed?.guardianEmail ?? "parent@merlinflow.in",
-      busStop: s.busStop ?? seed?.busStop ?? "School Bus Stop",
-    };
-  });
-}
-
-function hasNoticePrioritySeed(notices?: NoticeItem[]): boolean {
-  if (!Array.isArray(notices)) return false;
-  const seenKeys = new Set<string>();
-  for (const n of notices) {
-    const key = `${n.title.trim().toLowerCase()}::${n.className ?? ""}`;
-    if (seenKeys.has(key)) return false;
-    seenKeys.add(key);
-  }
-  return (
-    notices.some((n) => n.id === "not-4" && n.audience === "Faculty") &&
-    notices.some((n) => n.id === "not-7") &&
-    notices.every(
-      (n) =>
-        n.priority === "High" ||
-        n.priority === "Medium" ||
-        n.priority === "Low" ||
-        n.priority === "Important" ||
-        n.priority === "Normal",
-    )
-  );
+  if (!Array.isArray(students)) return [];
+  return students.map((s) => ({
+    ...s,
+    email: s.email ?? `${s.name.toLowerCase().replace(/\s+/g, ".")}@merlinflow.edu.in`,
+    dateOfBirth: s.dateOfBirth ?? "",
+    gender: s.gender ?? "Not specified",
+    house: s.house ?? "Sapphire Blue",
+    address: s.address ?? "",
+    guardianEmail: s.guardianEmail ?? "",
+    busStop: s.busStop ?? "",
+  }));
 }
 
 function normalizeNotices(notices?: NoticeItem[]): NoticeItem[] {
-  if (!Array.isArray(notices) || notices.length === 0) return INITIAL_NOTICES;
-  const seedById = new Map(INITIAL_NOTICES.map((n) => [n.id, n]));
+  if (!Array.isArray(notices)) return [];
   const seenIds = new Set<string>();
-  const seenTitleKeys = new Set<string>();
   const updated: NoticeItem[] = [];
-
   for (const n of notices) {
-    // Remap legacy pre-merge not-4 ("Science & Maths Practical...") to not-7 so Faculty not-4 can populate without duplicate cards.
-    const remapped =
-      n.id === "not-4" && n.title === "Science & Maths Practical Record Verification"
-        ? { ...n, id: "not-7" }
-        : n;
-    const titleKey = `${remapped.title.trim().toLowerCase()}::${remapped.className ?? ""}`;
-    if (seenIds.has(remapped.id) || seenTitleKeys.has(titleKey)) continue;
-    seenIds.add(remapped.id);
-    seenTitleKeys.add(titleKey);
-    const seed = seedById.get(remapped.id);
+    if (seenIds.has(n.id)) continue;
+    seenIds.add(n.id);
     updated.push({
-      ...remapped,
-      audience: seed?.audience ?? remapped.audience,
+      ...n,
       priority:
-        remapped.priority ??
-        seed?.priority ??
-        (remapped.category === "Exam" ? "High" : remapped.category === "Fee" ? "Medium" : "Low"),
+        n.priority ?? (n.category === "Exam" ? "High" : n.category === "Fee" ? "Medium" : "Low"),
     });
   }
+  return updated;
+}
 
-  const missingSeeds = INITIAL_NOTICES.filter(
-    (seed) =>
-      !seenIds.has(seed.id) &&
-      !seenTitleKeys.has(`${seed.title.trim().toLowerCase()}::${seed.className ?? ""}`),
-  );
-  return [...updated, ...missingSeeds];
+export const EMPTY_FACULTY_PROFILE: FacultyProfile = {
+  empId: "",
+  name: "",
+  designation: "Teacher",
+  department: "Academics",
+  classTeacherOf: "",
+  subjectsTaught: "",
+  assignedClasses: "",
+  phone: "",
+  email: "",
+  officeHours: "",
+  qualification: "",
+  bio: "",
+};
+
+function buildFacultyProfileFromStaff(member: StaffMember): FacultyProfile {
+  const subjects =
+    member.teachingSubjects && member.teachingSubjects.length > 0
+      ? member.teachingSubjects.join(", ")
+      : member.subject;
+  return {
+    empId: member.empId,
+    name: member.name,
+    designation: member.isClassTeacher ? "Class Teacher" : "Subject Teacher",
+    department: member.category || "Academics",
+    classTeacherOf: member.isClassTeacher
+      ? (member.classTeacherOf ?? "Class X - A")
+      : "None (Subject Teacher)",
+    subjectsTaught: subjects,
+    assignedClasses: member.classTeacherOf ?? "",
+    phone: member.phone,
+    email: member.email,
+    officeHours: "Mon - Sat, 04:00 PM - 05:00 PM",
+    qualification: "",
+    bio: "",
+  };
 }
 
 interface ErpDataState {
@@ -397,7 +286,53 @@ interface ErpDataState {
   facultySettings: FacultySettings;
 }
 
-const DEFAULT_STATE: ErpDataState = {
+export const DEFAULT_STATE: ErpDataState = {
+  session: null,
+  students: [],
+  attendance: [],
+  attendanceBatches: [],
+  attendanceEditLogs: [],
+  attendanceEditRequests: [],
+  busRoutes: [],
+  receipts: [],
+  homework: [],
+  assignmentSubmissions: [],
+  results: [],
+  faMarks: [],
+  timetable: [],
+  notices: [],
+  behavior: [],
+  messages: [],
+  staff: [],
+  admissions: [],
+  permissions: INITIAL_PERMISSIONS,
+  leaves: [],
+  materials: [],
+  studyMaterials: [],
+  libraryBooks: [],
+  doubts: [],
+  quizQuestions: PRACTICE_QUIZ,
+  quizAttempts: [],
+  quizzes: [],
+  facultyQuizAttempts: [],
+  teacherFeedbacks: [],
+  grievances: [],
+  assignments: [],
+  notifications: [],
+  studentSettings: DEFAULT_STUDENT_SETTINGS,
+  lessonPlans: [],
+  onlineClasses: [],
+  facultyProfile: EMPTY_FACULTY_PROFILE,
+  biometricRecords: [],
+  salaryRecords: [],
+  hallTickets: [],
+  academicCalendar: [],
+  substitutions: [],
+  supportTickets: [],
+  facultySettings: INITIAL_FACULTY_SETTINGS,
+};
+
+export const DEMO_SEED_STATE: ErpDataState = {
   session: null,
   students: INITIAL_STUDENTS,
   attendance: INITIAL_ATTENDANCE,
@@ -451,6 +386,30 @@ interface ErpContextValue extends ErpDataState {
   setViewMode: (mode: ViewMode) => void;
   school: SchoolTenant;
   login: (schoolCode: string, role: UserRole) => void;
+  loginWithProfile: (input: {
+    schoolCode: string;
+    role: ActivePortalRole;
+    profileId: string;
+  }) => void;
+  createStudentProfile: (input: {
+    name: string;
+    className: string;
+    rollNo?: number;
+    admissionNo?: string;
+    parentPhone?: string;
+    email?: string;
+    feePending?: number;
+  }) => StudentProfile;
+  createTeacherProfile: (input: {
+    name: string;
+    empId?: string;
+    teachingSubjects: string[];
+    isClassTeacher: boolean;
+    classTeacherOf?: string;
+    phone?: string;
+    email?: string;
+  }) => StaffMember;
+  clearAllData: () => void;
   logout: () => void;
   setActiveChild: (childId: string) => void;
   payFee: (
@@ -721,8 +680,15 @@ export function findSchoolByCode(code: string): SchoolTenant | undefined {
   return SCHOOL_TENANTS.find((s) => s.code === normalized);
 }
 
-export function ErpProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<ErpDataState>(DEFAULT_STATE);
+export function ErpProvider({
+  children,
+  initialData,
+}: {
+  children: ReactNode;
+  initialData?: ErpDataState;
+}) {
+  const baseState = initialData ?? DEFAULT_STATE;
+  const [state, setState] = useState<ErpDataState>(baseState);
   const [viewport, setViewportState] = useState<ViewportPreset>("phone");
   const [hydrated, setHydrated] = useState(false);
 
@@ -731,77 +697,58 @@ export function ErpProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     try {
       const currentRaw = window.localStorage.getItem(STORAGE_KEY);
-      const legacyRaw =
-        currentRaw ??
-        LEGACY_KEYS.map((k) => window.localStorage.getItem(k)).find((v) => v !== null) ??
-        null;
-      if (legacyRaw) {
-        const parsed = JSON.parse(legacyRaw) as Partial<ErpDataState>;
-        const rawStudents =
-          !currentRaw && Array.isArray(parsed.students)
-            ? parsed.students.map((s) =>
-                s.id === "stu-1" && s.feePending <= 0
-                  ? { ...s, feePaid: 45000, feePending: 5000 }
-                  : s,
-              )
-            : parsed.students;
-        const nextStudents = hasStudentProfileSeed(rawStudents)
-          ? rawStudents
-          : normalizeStudentProfiles(rawStudents);
-        const hasTerms =
-          Array.isArray(parsed.attendance) &&
-          parsed.attendance.some((entry) => entry.term === "Term 1");
-        const normalizedAttendance = hasTerms
-          ? parsed.attendance?.map((entry) => ({
+      if (currentRaw) {
+        const parsed = JSON.parse(currentRaw) as Partial<ErpDataState>;
+        const nextStudents = Array.isArray(parsed.students)
+          ? normalizeStudentProfiles(parsed.students)
+          : baseState.students;
+        const normalizedAttendance = Array.isArray(parsed.attendance)
+          ? parsed.attendance.map((entry) => ({
               ...entry,
               term: entry.term ?? getAttendanceTermForDate(entry.date),
             }))
-          : INITIAL_ATTENDANCE;
-        const nextResults = hasFullAssessmentSeed(parsed.results)
-          ? parsed.results
-          : INITIAL_RESULTS;
-        const nextHomework = hasHomeworkReviewSeed(parsed.homework)
-          ? parsed.homework
-          : normalizeHomeworkList(parsed.homework);
-        const nextLeaves = hasLeaveReturnDates(parsed.leaves)
-          ? parsed.leaves
-          : normalizeLeaves(parsed.leaves);
+          : baseState.attendance;
+        const nextResults = Array.isArray(parsed.results) ? parsed.results : baseState.results;
+        const nextHomework = Array.isArray(parsed.homework)
+          ? normalizeHomeworkList(parsed.homework)
+          : baseState.homework;
+        const nextLeaves = Array.isArray(parsed.leaves)
+          ? normalizeLeaves(parsed.leaves)
+          : baseState.leaves;
         const mergedMaterials = parsed.studyMaterials ?? parsed.materials;
-        const nextMaterials = hasSubjectMaterialsSeed(mergedMaterials)
+        const nextMaterials = Array.isArray(mergedMaterials)
           ? mergedMaterials
-          : INITIAL_MATERIALS;
-        const nextLibraryBooks = hasLibraryBooksSeed(parsed.libraryBooks)
+          : baseState.materials;
+        const nextLibraryBooks = Array.isArray(parsed.libraryBooks)
           ? parsed.libraryBooks
-          : INITIAL_LIBRARY_BOOKS;
-        const nextDoubts = hasDoubtTopicsSeed(parsed.doubts)
-          ? parsed.doubts
-          : INITIAL_DOUBTS;
-        const nextQuizQuestions = hasQuizQuestionsSeed(parsed.quizQuestions)
-          ? parsed.quizQuestions
-          : PRACTICE_QUIZ;
-        const nextQuizAttempts = hasQuizAttemptsSeed(parsed.quizAttempts)
+          : baseState.libraryBooks;
+        const nextDoubts = Array.isArray(parsed.doubts) ? parsed.doubts : baseState.doubts;
+        const nextQuizQuestions =
+          Array.isArray(parsed.quizQuestions) && parsed.quizQuestions.length > 0
+            ? parsed.quizQuestions
+            : baseState.quizQuestions;
+        const nextQuizAttempts = Array.isArray(parsed.quizAttempts)
           ? parsed.quizAttempts
-          : INITIAL_QUIZ_ATTEMPTS;
-        const nextTeacherFeedbacks = hasTeacherFeedbackSeed(parsed.teacherFeedbacks)
+          : baseState.quizAttempts;
+        const nextTeacherFeedbacks = Array.isArray(parsed.teacherFeedbacks)
           ? parsed.teacherFeedbacks
-          : INITIAL_TEACHER_FEEDBACK;
-        const nextGrievances = hasGrievancesSeed(parsed.grievances)
+          : baseState.teacherFeedbacks;
+        const nextGrievances = Array.isArray(parsed.grievances)
           ? parsed.grievances
-          : INITIAL_GRIEVANCES;
-        const nextNotices = hasNoticePrioritySeed(parsed.notices)
-          ? parsed.notices
-          : normalizeNotices(parsed.notices);
-        const nextAssignments = hasAssignmentsSeed(parsed.assignments)
+          : baseState.grievances;
+        const nextNotices = Array.isArray(parsed.notices)
+          ? normalizeNotices(parsed.notices)
+          : baseState.notices;
+        const nextAssignments = Array.isArray(parsed.assignments)
           ? parsed.assignments
-          : INITIAL_ASSIGNMENTS;
-        const nextNotifications = hasNotificationsSeed(parsed.notifications)
+          : baseState.assignments;
+        const nextNotifications = Array.isArray(parsed.notifications)
           ? parsed.notifications
-          : INITIAL_NOTIFICATIONS;
-        const nextStudentSettings: StudentSettings = hasStudentSettingsSeed(
-          parsed.studentSettings,
-        )
-          ? { ...DEFAULT_STUDENT_SETTINGS, ...parsed.studentSettings }
-          : DEFAULT_STUDENT_SETTINGS;
+          : baseState.notifications;
+        const nextStudentSettings: StudentSettings = {
+          ...DEFAULT_STUDENT_SETTINGS,
+          ...(parsed.studentSettings ?? {}),
+        };
         setState((prev) => ({
           ...prev,
           ...parsed,
@@ -809,21 +756,22 @@ export function ErpProvider({ children }: { children: ReactNode }) {
             parsed.session && isPortalRoleEnabled(parsed.session.role)
               ? parsed.session
               : null,
-          ...(nextStudents ? { students: nextStudents } : {}),
-          ...(normalizedAttendance ? { attendance: normalizedAttendance } : {}),
-          ...(nextResults ? { results: nextResults } : {}),
-          ...(nextHomework ? { homework: nextHomework } : {}),
-          ...(nextLeaves ? { leaves: nextLeaves } : {}),
-          ...(nextMaterials ? { materials: nextMaterials, studyMaterials: nextMaterials } : {}),
-          ...(nextLibraryBooks ? { libraryBooks: nextLibraryBooks } : {}),
-          ...(nextDoubts ? { doubts: nextDoubts } : {}),
-          ...(nextQuizQuestions ? { quizQuestions: nextQuizQuestions } : {}),
-          ...(nextQuizAttempts ? { quizAttempts: nextQuizAttempts } : {}),
-          ...(nextTeacherFeedbacks ? { teacherFeedbacks: nextTeacherFeedbacks } : {}),
-          ...(nextGrievances ? { grievances: nextGrievances } : {}),
-          ...(nextNotices ? { notices: nextNotices } : {}),
-          ...(nextAssignments ? { assignments: nextAssignments } : {}),
-          ...(nextNotifications ? { notifications: nextNotifications } : {}),
+          students: nextStudents,
+          attendance: normalizedAttendance,
+          results: nextResults,
+          homework: nextHomework,
+          leaves: nextLeaves,
+          materials: nextMaterials,
+          studyMaterials: nextMaterials,
+          libraryBooks: nextLibraryBooks,
+          doubts: nextDoubts,
+          quizQuestions: nextQuizQuestions,
+          quizAttempts: nextQuizAttempts,
+          teacherFeedbacks: nextTeacherFeedbacks,
+          grievances: nextGrievances,
+          notices: nextNotices,
+          assignments: nextAssignments,
+          notifications: nextNotifications,
           studentSettings: nextStudentSettings,
           attendanceBatches: parsed.attendanceBatches ?? prev.attendanceBatches,
           attendanceEditLogs: parsed.attendanceEditLogs ?? prev.attendanceEditLogs,
@@ -848,18 +796,11 @@ export function ErpProvider({ children }: { children: ReactNode }) {
           facultySettings: parsed.facultySettings
             ? { ...prev.facultySettings, ...parsed.facultySettings }
             : prev.facultySettings,
-          staff: (parsed.staff ?? prev.staff).map((s) => {
-            const seedMatch = INITIAL_STAFF.find((x) => x.id === s.id || x.empId === s.empId);
-            const resolvedClassTeacher = s.isClassTeacher ?? seedMatch?.isClassTeacher ?? false;
-            const resolvedClassOf = s.classTeacherOf ?? seedMatch?.classTeacherOf;
-            return {
-              ...s,
-              isClassTeacher: resolvedClassTeacher,
-              ...(resolvedClassOf ? { classTeacherOf: resolvedClassOf } : {}),
-              teachingSubjects:
-                s.teachingSubjects ?? seedMatch?.teachingSubjects ?? (s.subject ? [s.subject] : []),
-            };
-          }),
+          staff: (parsed.staff ?? prev.staff).map((s) => ({
+            ...s,
+            isClassTeacher: s.isClassTeacher ?? false,
+            teachingSubjects: s.teachingSubjects ?? (s.subject ? [s.subject] : []),
+          })),
           assignmentSubmissions: (parsed.assignmentSubmissions ?? prev.assignmentSubmissions).map(
             (sub) => ({
               ...sub,
@@ -905,72 +846,6 @@ export function ErpProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!hydrated) return;
-    if (
-      !hasFullAssessmentSeed(state.results) ||
-      !hasHomeworkReviewSeed(state.homework) ||
-      !hasLeaveReturnDates(state.leaves) ||
-      !hasSubjectMaterialsSeed(state.materials) ||
-      !hasLibraryBooksSeed(state.libraryBooks) ||
-      !hasDoubtTopicsSeed(state.doubts) ||
-      !hasQuizQuestionsSeed(state.quizQuestions) ||
-      !hasQuizAttemptsSeed(state.quizAttempts) ||
-      !hasTeacherFeedbackSeed(state.teacherFeedbacks) ||
-      !hasGrievancesSeed(state.grievances) ||
-      !hasNoticePrioritySeed(state.notices) ||
-      !hasAssignmentsSeed(state.assignments) ||
-      !hasNotificationsSeed(state.notifications) ||
-      !hasStudentProfileSeed(state.students) ||
-      !hasStudentSettingsSeed(state.studentSettings)
-    ) {
-      setState((prev) => ({
-        ...prev,
-        students: hasStudentProfileSeed(prev.students)
-          ? prev.students
-          : normalizeStudentProfiles(prev.students),
-        results: hasFullAssessmentSeed(prev.results) ? prev.results : INITIAL_RESULTS,
-        homework: hasHomeworkReviewSeed(prev.homework)
-          ? prev.homework
-          : normalizeHomeworkList(prev.homework),
-        leaves: hasLeaveReturnDates(prev.leaves)
-          ? prev.leaves
-          : normalizeLeaves(prev.leaves),
-        materials: hasSubjectMaterialsSeed(prev.materials)
-          ? prev.materials
-          : INITIAL_MATERIALS,
-        studyMaterials: hasSubjectMaterialsSeed(prev.studyMaterials)
-          ? prev.studyMaterials
-          : INITIAL_MATERIALS,
-        libraryBooks: hasLibraryBooksSeed(prev.libraryBooks)
-          ? prev.libraryBooks
-          : INITIAL_LIBRARY_BOOKS,
-        doubts: hasDoubtTopicsSeed(prev.doubts) ? prev.doubts : INITIAL_DOUBTS,
-        quizQuestions: hasQuizQuestionsSeed(prev.quizQuestions)
-          ? prev.quizQuestions
-          : PRACTICE_QUIZ,
-        quizAttempts: hasQuizAttemptsSeed(prev.quizAttempts)
-          ? prev.quizAttempts
-          : INITIAL_QUIZ_ATTEMPTS,
-        teacherFeedbacks: hasTeacherFeedbackSeed(prev.teacherFeedbacks)
-          ? prev.teacherFeedbacks
-          : INITIAL_TEACHER_FEEDBACK,
-        grievances: hasGrievancesSeed(prev.grievances)
-          ? prev.grievances
-          : INITIAL_GRIEVANCES,
-        notices: hasNoticePrioritySeed(prev.notices)
-          ? prev.notices
-          : normalizeNotices(prev.notices),
-        assignments: hasAssignmentsSeed(prev.assignments)
-          ? prev.assignments
-          : INITIAL_ASSIGNMENTS,
-        notifications: hasNotificationsSeed(prev.notifications)
-          ? prev.notifications
-          : INITIAL_NOTIFICATIONS,
-        studentSettings: hasStudentSettingsSeed(prev.studentSettings)
-          ? { ...DEFAULT_STUDENT_SETTINGS, ...prev.studentSettings }
-          : DEFAULT_STUDENT_SETTINGS,
-      }));
-      return;
-    }
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
@@ -990,18 +865,173 @@ export function ErpProvider({ children }: { children: ReactNode }) {
   const login = (schoolCode: string, role: UserRole) => {
     const matched = findSchoolByCode(schoolCode) ?? SCHOOL_TENANTS[0]!;
     const resolvedRole = isPortalRoleEnabled(role) ? role : normalizeActivePortalRole(role);
-    const userName =
-      resolvedRole === "faculty" ? "Dr. Priya Menon" : "Rao K. (Parent)";
+    setState((prev) => {
+      if (resolvedRole === "faculty") {
+        const teacher =
+          prev.staff.find((s) => s.empId === prev.facultyProfile.empId) ?? prev.staff[0] ?? null;
+        const nextProfile = teacher ? buildFacultyProfileFromStaff(teacher) : prev.facultyProfile;
+        return {
+          ...prev,
+          facultyProfile: nextProfile,
+          session: {
+            schoolCode: matched.code,
+            role: "faculty",
+            userId: teacher?.empId ?? nextProfile.empId,
+            userName: teacher?.name ?? nextProfile.name,
+            activeChildId: prev.students[0]?.id ?? "",
+          },
+        };
+      }
+      const student =
+        prev.students.find((s) => s.id === prev.session?.activeChildId) ?? prev.students[0] ?? null;
+      return {
+        ...prev,
+        session: {
+          schoolCode: matched.code,
+          role: "student",
+          userId: student?.id ?? "",
+          userName: student?.name ?? "",
+          activeChildId: student?.id ?? "",
+        },
+      };
+    });
+  };
+
+  const loginWithProfile = (input: {
+    schoolCode: string;
+    role: ActivePortalRole;
+    profileId: string;
+  }) => {
+    const matched = findSchoolByCode(input.schoolCode) ?? SCHOOL_TENANTS[0]!;
+    setState((prev) => {
+      if (input.role === "faculty") {
+        const teacher =
+          prev.staff.find((s) => s.id === input.profileId || s.empId === input.profileId) ??
+          prev.staff[0] ??
+          null;
+        if (!teacher) return prev;
+        const nextProfile = buildFacultyProfileFromStaff(teacher);
+        return {
+          ...prev,
+          facultyProfile: nextProfile,
+          session: {
+            schoolCode: matched.code,
+            role: "faculty",
+            userId: teacher.empId,
+            userName: teacher.name,
+            activeChildId: prev.students[0]?.id ?? "",
+          },
+        };
+      }
+      const student =
+        prev.students.find((s) => s.id === input.profileId) ?? prev.students[0] ?? null;
+      if (!student) return prev;
+      return {
+        ...prev,
+        session: {
+          schoolCode: matched.code,
+          role: "student",
+          userId: student.id,
+          userName: student.name,
+          activeChildId: student.id,
+        },
+      };
+    });
+  };
+
+  const createStudentProfile = (input: {
+    name: string;
+    className: string;
+    rollNo?: number;
+    admissionNo?: string;
+    parentPhone?: string;
+    email?: string;
+    feePending?: number;
+  }): StudentProfile => {
+    const cleanName = input.name.trim();
+    const nextRoll =
+      input.rollNo && input.rollNo > 0
+        ? input.rollNo
+        : state.students.filter((s) => s.className === input.className).length + 1;
+    const suffix = String(state.students.length + 101);
+    const id = `stu-${Date.now()}-${state.students.length + 1}`;
+    const created: StudentProfile = {
+      id,
+      name: cleanName,
+      className: input.className,
+      rollNo: nextRoll,
+      admissionNo: input.admissionNo?.trim() || `MF2026-${suffix}`,
+      parentName: "Parent / Guardian",
+      parentPhone: input.parentPhone?.trim() || "",
+      email:
+        input.email?.trim() ||
+        `${cleanName.toLowerCase().replace(/[^a-z0-9]+/g, ".")}@merlinflow.edu.in`,
+      guardianEmail: "",
+      dateOfBirth: "",
+      gender: "Not specified",
+      house: "Sapphire Blue",
+      address: "",
+      bloodGroup: "O+",
+      busRouteId: "",
+      busStop: "",
+      attendancePct: 100,
+      feePaid: 0,
+      feePending: input.feePending ?? 0,
+      status: "active",
+    };
     setState((prev) => ({
       ...prev,
-      session: {
-        schoolCode: matched.code,
-        role: resolvedRole,
-        userId: resolvedRole === "faculty" ? "F1027" : "PAR01",
-        userName,
-        activeChildId: "stu-1",
-      },
+      students: [...prev.students, created],
     }));
+    return created;
+  };
+
+  const createTeacherProfile = (input: {
+    name: string;
+    empId?: string;
+    teachingSubjects: string[];
+    isClassTeacher: boolean;
+    classTeacherOf?: string;
+    phone?: string;
+    email?: string;
+  }): StaffMember => {
+    const cleanName = input.name.trim();
+    const subjects =
+      input.teachingSubjects.length > 0 ? input.teachingSubjects : ["Mathematics"];
+    const nextEmpId = input.empId?.trim() || `T${101 + state.staff.length}`;
+    const member: StaffMember = {
+      id: `stf-${Date.now()}-${state.staff.length + 1}`,
+      empId: nextEmpId,
+      name: cleanName,
+      subject: subjects[0] ?? "Mathematics",
+      category: "Teaching",
+      phone: input.phone?.trim() || "",
+      email:
+        input.email?.trim() ||
+        `${cleanName.toLowerCase().replace(/[^a-z0-9]+/g, ".")}@merlinflow.edu.in`,
+      status: "Present",
+      isClassTeacher: input.isClassTeacher,
+      ...(input.isClassTeacher
+        ? { classTeacherOf: input.classTeacherOf || "Class X - A" }
+        : {}),
+      teachingSubjects: subjects,
+    };
+    const nextProfile = buildFacultyProfileFromStaff(member);
+    setState((prev) => ({
+      ...prev,
+      staff: [...prev.staff, member],
+      facultyProfile: nextProfile,
+    }));
+    return member;
+  };
+
+  const clearAllData = () => {
+    setState(DEFAULT_STATE);
+    try {
+      window.localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // ignore storage errors
+    }
   };
 
   const logout = () => setState((prev) => ({ ...prev, session: null }));
@@ -1014,8 +1044,8 @@ export function ErpProvider({ children }: { children: ReactNode }) {
         : {
             schoolCode: "MERLIN01",
             role: "student",
-            userId: "PAR01",
-            userName: "Rao K. (Parent)",
+            userId: childId,
+            userName: prev.students.find((s) => s.id === childId)?.name ?? "",
             activeChildId: childId,
           },
     }));
@@ -1098,18 +1128,48 @@ export function ErpProvider({ children }: { children: ReactNode }) {
       reviewStatus?: HomeworkReviewStatus;
     },
   ) =>
-    setState((prev) => ({
-      ...prev,
-      homework: [
-        {
-          ...item,
-          id: `hw-${Date.now()}`,
-          completed: item.reviewStatus === "done",
-          reviewStatus: item.reviewStatus ?? "pending",
-        },
-        ...prev.homework,
-      ],
-    }));
+    setState((prev) => {
+      const hwId = `hw-${Date.now()}`;
+      return {
+        ...prev,
+        homework: [
+          {
+            ...item,
+            id: hwId,
+            completed: item.reviewStatus === "done",
+            reviewStatus: item.reviewStatus ?? "pending",
+          },
+          ...prev.homework,
+        ],
+        assignments: [
+          {
+            id: `asg-${hwId}`,
+            subject: item.subject,
+            className: item.className,
+            title: item.title,
+            instructions: item.description,
+            dueDate: item.dueDate,
+            type: "Problem Set",
+            maxMarks: 10,
+            assignedBy: prev.facultyProfile.name || "Subject Teacher",
+            status: "Pending",
+          },
+          ...prev.assignments,
+        ],
+        notifications: [
+          {
+            id: `notif-${hwId}`,
+            category: "Academics",
+            title: `New Assignment: ${item.title}`,
+            body: `${item.subject} (${item.className}) — Due ${item.dueDate}`,
+            time: "Just now",
+            read: false,
+            target: "assignments",
+          },
+          ...prev.notifications,
+        ],
+      };
+    });
 
   const currentSubmissions = state.assignmentSubmissions ?? DEFAULT_STATE.assignmentSubmissions;
 
@@ -1461,35 +1521,51 @@ export function ErpProvider({ children }: { children: ReactNode }) {
         });
       }
 
-      const nextResults = prev.results.map((r) => {
-        const score = input.scores[r.studentId];
-        if (score === undefined) return r;
-        const resultIsTerm2 = r.term.includes("II");
-        const matchesTerm = input.term === "Term II" ? resultIsTerm2 : !resultIsTerm2;
-        if (!matchesTerm || input.fa !== "FA 1") return r;
-        const hasSubject = r.subjects.some((s) => s.subject === input.subject);
-        const nextSubjects = hasSubject
-          ? r.subjects.map((sub) =>
-              sub.subject === input.subject
-                ? {
-                    ...sub,
-                    marks: score,
-                    maxMarks: input.maxMarks,
-                    grade: calculateGrade(score, input.maxMarks),
-                  }
-                : sub,
-            )
-          : [
-              ...r.subjects,
-              {
-                subject: input.subject,
-                marks: score,
-                maxMarks: input.maxMarks,
-                grade: calculateGrade(score, input.maxMarks),
-              },
-            ];
-        return { ...r, subjects: nextSubjects };
-      });
+      const faCodeMap: Record<FaAssessment, ExamCode> = {
+        "FA 1": "FA1",
+        "FA 2": "FA2",
+        "FA 3": "FA3",
+        "FA 4": "FA4",
+      };
+      const targetExamCode = faCodeMap[input.fa];
+      const targetTermGroup = input.term === "Term II" ? "Term 2" : "Term 1";
+      const nextResults = [...prev.results];
+
+      for (const [studentId, score] of Object.entries(input.scores)) {
+        const subjectEntry = {
+          subject: input.subject,
+          marks: score,
+          maxMarks: input.maxMarks,
+          grade: calculateGrade(score, input.maxMarks),
+        };
+        const existingIdx = nextResults.findIndex(
+          (r) =>
+            r.studentId === studentId &&
+            r.examCode === targetExamCode &&
+            (r.termGroup === targetTermGroup ||
+              r.term.includes(input.term === "Term II" ? "II" : "I")),
+        );
+        if (existingIdx >= 0) {
+          const r = nextResults[existingIdx]!;
+          const hasSubject = r.subjects.some((s) => s.subject === input.subject);
+          const nextSubjects = hasSubject
+            ? r.subjects.map((sub) => (sub.subject === input.subject ? subjectEntry : sub))
+            : [...r.subjects, subjectEntry];
+          nextResults[existingIdx] = { ...r, subjects: nextSubjects };
+        } else {
+          nextResults.push({
+            id: `res-${studentId}-${targetExamCode.toLowerCase()}-${targetTermGroup === "Term 2" ? "t2" : "t1"}`,
+            studentId,
+            examCode: targetExamCode,
+            category: "Formative",
+            termGroup: targetTermGroup,
+            term: `${input.fa} (${input.term})`,
+            examDate: updatedAt,
+            published: true,
+            subjects: [subjectEntry],
+          });
+        }
+      }
 
       return {
         ...prev,
@@ -2258,20 +2334,42 @@ export function ErpProvider({ children }: { children: ReactNode }) {
     reviewerName?: string,
   ) => {
     const reviewedDate = formatAttendanceDateLabel(getLocalTodayIso());
-    setState((prev) => ({
-      ...prev,
-      leaves: prev.leaves.map((l) => {
-        if (l.id !== leaveId) return l;
-        const cleanRemark = remark?.trim();
-        return {
-          ...l,
-          status: decision,
-          reviewedAt: reviewedDate,
-          reviewedBy: reviewerName ?? "Approving Authority",
-          ...(cleanRemark ? { reviewRemark: cleanRemark } : {}),
-        };
-      }),
-    }));
+    setState((prev) => {
+      const target = prev.leaves.find((l) => l.id === leaveId);
+      const cleanRemark = remark?.trim();
+      const actor = reviewerName ?? "Class Teacher";
+      const nextLeaves = prev.leaves.map((l) =>
+        l.id === leaveId
+          ? {
+              ...l,
+              status: decision,
+              reviewedAt: reviewedDate,
+              reviewedBy: actor,
+              ...(cleanRemark ? { reviewRemark: cleanRemark } : {}),
+            }
+          : l,
+      );
+      const nextNotifications: AppNotification[] =
+        target && target.role === "Student"
+          ? [
+              {
+                id: `notif-lv-${Date.now()}`,
+                category: "Attendance",
+                title: `Leave Request ${decision}`,
+                body: `${target.type} (${target.fromDate} – ${target.toDate}) was ${decision.toLowerCase()} by ${actor}${cleanRemark ? `: ${cleanRemark}` : "."}`,
+                time: "Just now",
+                read: false,
+                target: "leave",
+              },
+              ...prev.notifications,
+            ]
+          : prev.notifications;
+      return {
+        ...prev,
+        leaves: nextLeaves,
+        notifications: nextNotifications,
+      };
+    });
   };
 
   const deleteNotice = (noticeId: string) =>
@@ -2738,7 +2836,7 @@ export function ErpProvider({ children }: { children: ReactNode }) {
 
   const resetDemoData = () =>
     setState((prev) => ({
-      ...DEFAULT_STATE,
+      ...baseState,
       session: prev.session,
     }));
 
@@ -2833,6 +2931,10 @@ export function ErpProvider({ children }: { children: ReactNode }) {
         setViewMode,
         school,
         login,
+        loginWithProfile,
+        createStudentProfile,
+        createTeacherProfile,
+        clearAllData,
         logout,
         setActiveChild,
         payFee,

@@ -66,7 +66,7 @@ export function FacultyLeaveView() {
   const [toDate, setToDate] = useState<string>("2026-12-13");
   const [reason, setReason] = useState<string>("");
   const [details, setDetails] = useState<string>("");
-  const [substitute, setSubstitute] = useState<string>("Aravind Kumar");
+  const [substitute, setSubstitute] = useState<string>("");
   const [proofName, setProofName] = useState<string>("");
   const [proofUrl, setProofUrl] = useState<string>("");
 

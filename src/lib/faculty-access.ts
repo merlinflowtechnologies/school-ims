@@ -24,8 +24,9 @@ export function resolveFacultyAccess(
   const matched =
     staff.find(
       (s) =>
-        s.empId === facultyProfile.empId ||
-        s.name.toLowerCase() === facultyProfile.name.toLowerCase(),
+        (Boolean(facultyProfile.empId) && s.empId === facultyProfile.empId) ||
+        (Boolean(facultyProfile.name) &&
+          s.name.toLowerCase() === facultyProfile.name.toLowerCase()),
     ) ?? null;
 
   if (matched) {
@@ -49,7 +50,7 @@ export function resolveFacultyAccess(
     .map((x) => x.trim())
     .filter(Boolean);
   const hasClassTeacher = Boolean(
-    facultyProfile.classTeacherOf && facultyProfile.classTeacherOf !== "None",
+    facultyProfile.classTeacherOf && !facultyProfile.classTeacherOf.startsWith("None"),
   );
   return {
     empId: facultyProfile.empId,

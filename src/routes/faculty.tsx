@@ -99,6 +99,8 @@ function FacultyPortal() {
     school,
     session,
     hydrated,
+    students,
+    staff,
     assignmentSubmissions,
     timetable,
     messages,
@@ -111,14 +113,14 @@ function FacultyPortal() {
 
   useEffect(() => {
     if (!hydrated) return;
-    if (!session || !isPortalRoleEnabled(session.role)) {
+    if (!session || !isPortalRoleEnabled(session.role) || staff.length === 0) {
       navigate({ to: "/", replace: true });
       return;
     }
     if (session.role !== "faculty") {
       navigate({ to: getPortalRouteForRole(session.role), replace: true });
     }
-  }, [hydrated, session, navigate]);
+  }, [hydrated, session, staff.length, navigate]);
 
   const [tab, setTab] = useState<string>(() => facultySettings.defaultLandingTab || "home");
   const isClassTeacher = Boolean(facultyAccess.isClassTeacher && facultyAccess.classTeacherOf);
@@ -191,9 +193,11 @@ function FacultyPortal() {
           <div className="flex flex-wrap items-start justify-between gap-3 rounded-2xl bg-primary p-5 text-primary-foreground">
             <div className="min-w-0">
               <p className="text-xs font-medium text-brand-gold">Academic Year {school.academicYear}</p>
-              <h2 className="mt-0.5 font-display text-2xl font-bold">Good Morning, {facultyProfile.name}</h2>
+              <h2 className="mt-0.5 font-display text-2xl font-bold">
+                Good Morning, {facultyProfile.name || "Teacher"}
+              </h2>
               <p className="text-xs text-primary-foreground/80">
-                {facultyProfile.designation} • Emp ID: {facultyAccess.empId} •{" "}
+                {facultyProfile.designation} • Emp ID: {facultyAccess.empId || "—"} •{" "}
                 {facultyAccess.isClassTeacher && facultyAccess.classTeacherOf
                   ? `Class Teacher: ${facultyAccess.classTeacherOf}`
                   : "Subject Faculty"}
@@ -211,8 +215,10 @@ function FacultyPortal() {
 
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <button type="button" onClick={() => setTab("attendance")} className="rounded-2xl bg-kpi-mint p-4 text-left">
-              <p className="text-xs font-semibold text-muted-foreground">My Classes</p>
-              <p className="mt-1 font-display text-2xl font-extrabold text-foreground">5</p>
+              <p className="text-xs font-semibold text-muted-foreground">Active Classes</p>
+              <p className="mt-1 font-display text-2xl font-extrabold text-foreground">
+                {Array.from(new Set(students.map((s) => s.className))).length}
+              </p>
               <p className="text-[11px] text-muted-foreground">Mark AM/PM →</p>
             </button>
             <button type="button" onClick={() => setTab("assignments")} className="rounded-2xl bg-kpi-peach p-4 text-left">
@@ -244,15 +250,21 @@ function FacultyPortal() {
               </button>
             </div>
             <div className="grid gap-2.5 sm:grid-cols-2">
-              {timetable.slice(0, 4).map((slot) => (
-                <div key={slot.id} className="flex items-center justify-between rounded-xl bg-secondary/60 px-3.5 py-2.5">
-                  <div>
-                    <p className="text-sm font-semibold">{slot.className} • {slot.subject}</p>
-                    <p className="text-xs text-muted-foreground">{slot.time}</p>
+              {timetable.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground sm:col-span-2">
+                  No teaching schedule slots created yet.
+                </p>
+              ) : (
+                timetable.slice(0, 4).map((slot) => (
+                  <div key={slot.id} className="flex items-center justify-between rounded-xl bg-secondary/60 px-3.5 py-2.5">
+                    <div>
+                      <p className="text-sm font-semibold">{slot.className} • {slot.subject}</p>
+                      <p className="text-xs text-muted-foreground">{slot.time}</p>
+                    </div>
+                    <span className="rounded-md bg-surface px-2 py-0.5 text-xs font-semibold">{slot.room}</span>
                   </div>
-                  <span className="rounded-md bg-surface px-2 py-0.5 text-xs font-semibold">{slot.room}</span>
-                </div>
-              ))}
+                ))
+              )}
             </div>
           </div>
         </div>

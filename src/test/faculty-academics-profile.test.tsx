@@ -10,7 +10,7 @@ import { FacultyProfileView } from "@/components/FacultyProfileView";
 import { FacultyStudyMaterialsView } from "@/components/FacultyStudyMaterialsView";
 import { StudentMoreServices } from "@/components/StudentMoreServices";
 import { getLocalTodayIso, INITIAL_STUDENTS } from "@/lib/erp-seed";
-import { ErpProvider } from "@/lib/erp-store";
+import { DEMO_SEED_STATE, ErpProvider } from "@/lib/erp-store";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -48,7 +48,7 @@ describe("Faculty Academic Services & Profile", () => {
   it("manages class/subject lesson plans separately across Term I & Term II and flags near dates as Urgent", () => {
     act(() => {
       root.render(
-        <ErpProvider>
+        <ErpProvider initialData={DEMO_SEED_STATE}>
           <FacultyLessonPlannerView />
         </ErpProvider>,
       );
@@ -97,7 +97,7 @@ describe("Faculty Academic Services & Profile", () => {
     try {
       act(() => {
         root.render(
-          <ErpProvider>
+          <ErpProvider initialData={DEMO_SEED_STATE}>
             <FacultyStudyMaterialsView />
           </ErpProvider>,
         );
@@ -166,7 +166,7 @@ describe("Faculty Academic Services & Profile", () => {
     try {
       act(() => {
         root.render(
-          <ErpProvider>
+          <ErpProvider initialData={DEMO_SEED_STATE}>
             <FacultyDoubtsView />
           </ErpProvider>,
         );
@@ -218,7 +218,7 @@ describe("Faculty Academic Services & Profile", () => {
   it("creates online classes with Meet/Zoom links and allows editing links only before class starts", () => {
     act(() => {
       root.render(
-        <ErpProvider>
+        <ErpProvider initialData={DEMO_SEED_STATE}>
           <FacultyOnlineClassesView />
         </ErpProvider>,
       );
@@ -290,7 +290,7 @@ describe("Faculty Academic Services & Profile", () => {
   it("displays and edits Faculty Profile details", () => {
     act(() => {
       root.render(
-        <ErpProvider>
+        <ErpProvider initialData={DEMO_SEED_STATE}>
           <FacultyProfileView />
         </ErpProvider>,
       );
@@ -327,7 +327,7 @@ describe("Faculty Academic Services & Profile", () => {
   it("isolates individual modules cleanly without colliding service pill bars when hideNav is set", () => {
     act(() => {
       root.render(
-        <ErpProvider>
+        <ErpProvider initialData={DEMO_SEED_STATE}>
           <FacultyMoreServices activeService="quiz" hideNav />
         </ErpProvider>,
       );
@@ -338,7 +338,7 @@ describe("Faculty Academic Services & Profile", () => {
 
     act(() => {
       root.render(
-        <ErpProvider>
+        <ErpProvider initialData={DEMO_SEED_STATE}>
           <StudentMoreServices student={INITIAL_STUDENTS[0]!} activeService="library" hideNav />
         </ErpProvider>,
       );
@@ -349,7 +349,7 @@ describe("Faculty Academic Services & Profile", () => {
 
     act(() => {
       root.render(
-        <ErpProvider>
+        <ErpProvider initialData={DEMO_SEED_STATE}>
           <AdminMoreServices activeService="branding" hideNav />
         </ErpProvider>,
       );

@@ -5,7 +5,7 @@ import { FacultyAnalyticsView } from "@/components/FacultyAnalyticsView";
 import { FacultyQuizView } from "@/components/FacultyQuizView";
 import { StudentMoreServices } from "@/components/StudentMoreServices";
 import { INITIAL_STUDENTS } from "@/lib/erp-seed";
-import { ErpProvider, useErp } from "@/lib/erp-store";
+import { DEMO_SEED_STATE, ErpProvider, useErp } from "@/lib/erp-store";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -77,7 +77,7 @@ describe("Admin-Scoped FacultyQuizView & FacultyAnalyticsView", () => {
   it("houses Quiz Analytics inside Quiz Creator and enforces Admin Class-Teacher vs Subject-Only scope", () => {
     act(() => {
       root.render(
-        <ErpProvider>
+        <ErpProvider initialData={DEMO_SEED_STATE}>
           <AdminRoleToggleHarness>
             <FacultyQuizView />
           </AdminRoleToggleHarness>
@@ -207,7 +207,7 @@ describe("Admin-Scoped FacultyQuizView & FacultyAnalyticsView", () => {
   it("renders Term I & II and 4 FAs in Class Insights and auto-updates visibility from Admin Class Teacher policy", () => {
     act(() => {
       root.render(
-        <ErpProvider>
+        <ErpProvider initialData={DEMO_SEED_STATE}>
           <AdminRoleToggleHarness>
             <FacultyAnalyticsView />
           </AdminRoleToggleHarness>
@@ -272,7 +272,7 @@ describe("Admin-Scoped FacultyQuizView & FacultyAnalyticsView", () => {
     const charan = INITIAL_STUDENTS.find((s) => s.id === "stu-4")!;
     act(() => {
       root.render(
-        <ErpProvider>
+        <ErpProvider initialData={DEMO_SEED_STATE}>
           <StudentMoreServices student={charan} activeService="quiz" hideNav />
         </ErpProvider>,
       );

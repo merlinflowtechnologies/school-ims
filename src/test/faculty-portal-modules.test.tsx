@@ -14,7 +14,7 @@ import { FacultySettingsView } from "@/components/FacultySettingsView";
 import { FacultySubstitutionView } from "@/components/FacultySubstitutionView";
 import { StudentMoreServices } from "@/components/StudentMoreServices";
 import { INITIAL_STUDENTS } from "@/lib/erp-seed";
-import { ErpProvider, useErp } from "@/lib/erp-store";
+import { DEMO_SEED_STATE, ErpProvider, useErp } from "@/lib/erp-store";
 import { Route as FacultyRoute } from "@/routes/faculty";
 import { Route as StudentRoute } from "@/routes/student";
 
@@ -99,7 +99,7 @@ describe("Faculty Dashboard – New Modules, Settings Replacement & Class Teache
   it("removes Announcements, adds Settings & new modules, and displays Hall Tickets & Library ONLY for Class Teachers", () => {
     act(() => {
       root.render(
-        <ErpProvider>
+        <ErpProvider initialData={DEMO_SEED_STATE}>
           <RoleHarness>
             <FacultyPortal />
           </RoleHarness>
@@ -133,7 +133,7 @@ describe("Faculty Dashboard – New Modules, Settings Replacement & Class Teache
     // Direct render guard also blocks non-class-teacher access
     act(() => {
       root.render(
-        <ErpProvider>
+        <ErpProvider initialData={DEMO_SEED_STATE}>
           <RoleHarness>
             <FacultyMoreServices activeService="halltickets" hideNav />
           </RoleHarness>
@@ -162,7 +162,7 @@ describe("Faculty Dashboard – New Modules, Settings Replacement & Class Teache
 
     act(() => {
       root.render(
-        <ErpProvider>
+        <ErpProvider initialData={DEMO_SEED_STATE}>
           <div>
             <AdminCircularsPermissionsView />
             <div data-testid="faculty-notices-box">
@@ -236,7 +236,7 @@ describe("Faculty Dashboard – New Modules, Settings Replacement & Class Teache
 
     act(() => {
       root.render(
-        <ErpProvider>
+        <ErpProvider initialData={DEMO_SEED_STATE}>
           <div>
             <FacultyHallTicketView />
             <StudentMoreServices student={bhavana} activeService="hallticket" hideNav />
@@ -292,7 +292,7 @@ describe("Faculty Dashboard – New Modules, Settings Replacement & Class Teache
   it("renders Academic Calendar, manages Substitutions visible to concerned faculty, Help & Support, and Settings", () => {
     act(() => {
       root.render(
-        <ErpProvider>
+        <ErpProvider initialData={DEMO_SEED_STATE}>
           <div>
             <FacultyAcademicCalendarView />
             <FacultySubstitutionView />

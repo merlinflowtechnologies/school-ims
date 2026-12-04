@@ -3,7 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FacultyMessagesView } from "@/components/FacultyMessagesView";
 import { TimetableView } from "@/components/TimetableView";
-import { ErpProvider } from "@/lib/erp-store";
+import { DEMO_SEED_STATE, ErpProvider } from "@/lib/erp-store";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -41,7 +41,7 @@ describe("TimetableView (Date-Wise & Weekly)", () => {
   it("switches between Date-Wise daily timetable (including Sunday holiday) and Weekly timetable", () => {
     act(() => {
       root.render(
-        <ErpProvider>
+        <ErpProvider initialData={DEMO_SEED_STATE}>
           <TimetableView />
         </ErpProvider>,
       );
@@ -93,7 +93,7 @@ describe("TimetableView (Date-Wise & Weekly)", () => {
   it("locks class filter when fixedClass is provided for Student Portal", () => {
     act(() => {
       root.render(
-        <ErpProvider>
+        <ErpProvider initialData={DEMO_SEED_STATE}>
           <TimetableView fixedClass="Class VI - B" />
         </ErpProvider>,
       );
@@ -125,7 +125,7 @@ describe("FacultyMessagesView (Class & Student select, Edit & Delete sent messag
   it("selects Class and Student, sends a message, and edits or deletes it", () => {
     act(() => {
       root.render(
-        <ErpProvider>
+        <ErpProvider initialData={DEMO_SEED_STATE}>
           <FacultyMessagesView />
         </ErpProvider>,
       );
