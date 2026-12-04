@@ -1,6 +1,8 @@
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import {
   BookMarked,
+  CheckCircle2,
+  Eye,
   FileCheck2,
   Globe,
   Package,
@@ -8,6 +10,8 @@ import {
   ReceiptText,
   ShieldAlert,
   Wallet,
+  X,
+  XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
 import { formatINR } from "@/lib/erp-seed";
@@ -16,6 +20,7 @@ import {
   INITIAL_EXPENSES,
   INITIAL_INVENTORY,
   type ExpenseEntry,
+  type LeaveRequestItem,
 } from "@/lib/erp-services-data";
 import { useErp } from "@/lib/erp-store";
 import { Button } from "./ui/button";
@@ -27,29 +32,48 @@ export type AdminServiceId = "branding" | "academic" | "payroll" | "expenses" | 
 export function AdminMoreServices({
   activeService = "branding",
   onServiceChange,
+  hideNav = false,
 }: {
   activeService?: AdminServiceId;
   onServiceChange?: (id: AdminServiceId) => void;
+  hideNav?: boolean;
 }) {
   const {
     school,
     students,
-    leaves,
-    updateLeaveStatus,
-    libraryBooks,
+    leaves: rawLeaves,
+    resolveLeaveRequest,
+    libraryBooks: rawLibraryBooks,
     reviewLibraryBookRequest,
-    librarianUpdateBook,
+    issueLibraryBook,
+    returnLibraryBook,
+    supportTickets: rawSupportTickets,
+    updateSupportTicketStatus,
   } = useErp();
-  const pendingLibraryReviews = libraryBooks.filter((b) => Boolean(b.pendingAction));
-  const sortedLibraryBooks = [...libraryBooks].sort(
-    (a, b) => Number(Boolean(b.pendingAction)) - Number(Boolean(a.pendingAction)),
+  const leaves = useMemo(() => (Array.isArray(rawLeaves) ? rawLeaves : []), [rawLeaves]);
+  const books = useMemo(
+    () => (Array.isArray(rawLibraryBooks) ? rawLibraryBooks : []),
+    [rawLibraryBooks],
   );
+  const pendingLibraryReviews = useMemo(
+    () => books.filter((b) => Boolean(b.pendingAction)),
+    [books],
+  );
+  const supportTickets = useMemo(
+    () => (Array.isArray(rawSupportTickets) ? rawSupportTickets : []),
+    [rawSupportTickets],
+  );
+  const [ticketReplyById, setTicketReplyById] = useState<Record<string, string>>({});
   const [localActive, setLocalActive] = useState<AdminServiceId>(activeService);
   const active = onServiceChange ? activeService : localActive;
   const setActive = (id: AdminServiceId) => {
     setLocalActive(id);
     onServiceChange?.(id);
   };
+  const [leaveRoleFilter, setLeaveRoleFilter] = useState<"All" | "Faculty" | "Student">("All");
+  const [leaveStatusFilter, setLeaveStatusFilter] = useState<"All" | "Pending" | "Approved" | "Rejected">("All");
+  const [remarkById, setRemarkById] = useState<Record<string, string>>({});
+  const [proofPreview, setProofPreview] = useState<LeaveRequestItem | null>(null);
   const [expenses, setExpenses] = useState<ExpenseEntry[]>(INITIAL_EXPENSES);
   const [inventory, setInventory] = useState(INITIAL_INVENTORY);
   const [expTitle, setExpTitle] = useState("");
@@ -85,24 +109,26 @@ export function AdminMoreServices({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap gap-2">
-        {services.map((s) => {
-          const Icon = s.icon;
-          return (
-            <button
-              key={s.id}
-              type="button"
-              onClick={() => setActive(s.id)}
-              className={cn(
-                "inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold transition-colors",
-                active === s.id ? "bg-primary text-primary-foreground" : "border border-border bg-surface text-foreground",
-              )}
-            >
-              <Icon className="h-3.5 w-3.5" /> {s.label}
-            </button>
-          );
-        })}
-      </div>
+      {!hideNav && (
+        <div className="flex flex-wrap gap-2">
+          {services.map((s) => {
+            const Icon = s.icon;
+            return (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => setActive(s.id)}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold transition-colors",
+                  active === s.id ? "bg-primary text-primary-foreground" : "border border-border bg-surface text-foreground",
+                )}
+              >
+                <Icon className="h-3.5 w-3.5" /> {s.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {active === "branding" && (
         <div className="rounded-2xl border border-border bg-surface p-5 space-y-3">
@@ -153,60 +179,149 @@ export function AdminMoreServices({
             <p className="text-xs text-muted-foreground">186 Staff • Nov 2026 Salary Disbursed</p>
             <Button size="sm" onClick={() => toast.success("All 186 payslips generated & emailed")}>Generate Monthly Payslips</Button>
           </div>
-          <div className="rounded-2xl border border-border bg-surface p-5 space-y-2.5">
-            <h3 className="font-display text-base font-bold">Staff & Student Leave Approvals</h3>
-            {leaves.map((l) => (
-              <div key={l.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border p-3 text-sm">
-                <div className="space-y-0.5">
-                  <p className="font-semibold">{l.applicant} ({l.role})</p>
-                  <p className="text-xs text-muted-foreground">
-                    {l.type} • Start: {l.fromDate} • Return: {l.returnDate}
+          {proofPreview && (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label={`Supporting Proof - ${proofPreview.applicant}`}
+              className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3"
+            >
+              <div className="flex max-h-[86vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-xl">
+                <div className="flex items-center justify-between border-b border-border px-4 py-3">
+                  <p className="truncate text-sm font-bold">
+                    {proofPreview.applicant} — {proofPreview.proofName ?? "Supporting Proof"}
                   </p>
-                  <p className="text-xs text-muted-foreground">{l.reason}</p>
-                  {l.proofName && (
-                    <span className="inline-block rounded bg-secondary px-2 py-0.5 text-[11px] font-medium text-primary">
-                      Proof: {l.proofName}
-                    </span>
-                  )}
+                  <Button type="button" variant="outline" size="sm" onClick={() => setProofPreview(null)}>
+                    <X className="h-4 w-4" />
+                  </Button>
                 </div>
-                <div className="flex items-center gap-1.5">
-                  {l.status === "Pending" ? (
-                    <>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => {
-                          updateLeaveStatus(l.id, "Rejected");
-                          toast.info(`Rejected leave for ${l.applicant}`);
-                        }}
-                      >
-                        Reject
-                      </Button>
-                      <Button
-                        size="sm"
-                        onClick={() => {
-                          updateLeaveStatus(l.id, "Approved");
-                          toast.success(`Approved leave for ${l.applicant}`);
-                        }}
-                      >
-                        Approve
-                      </Button>
-                    </>
+                <div className="flex-1 overflow-auto p-4">
+                  {proofPreview.proofUrl?.startsWith("data:image/") ? (
+                    <img src={proofPreview.proofUrl} alt={proofPreview.proofName ?? "Proof"} className="max-h-[55vh] w-full rounded-xl object-contain" />
+                  ) : proofPreview.proofUrl ? (
+                    <iframe title={proofPreview.proofName ?? "Proof"} src={proofPreview.proofUrl} className="h-[50vh] w-full rounded-xl border border-border bg-white" />
                   ) : (
-                    <span
-                      className={cn(
-                        "rounded-full px-2.5 py-0.5 text-xs font-bold",
-                        l.status === "Approved"
-                          ? "bg-kpi-mint text-status-present"
-                          : "bg-destructive/10 text-status-absent",
-                      )}
-                    >
-                      {l.status}
-                    </span>
+                    <p className="text-xs text-muted-foreground">File attached: {proofPreview.proofName}</p>
                   )}
                 </div>
               </div>
-            ))}
+            </div>
+          )}
+          <div className="rounded-2xl border border-border bg-surface p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="font-display text-base font-bold">Approving Authority — Leave Approvals</h3>
+                <p className="text-[11px] text-muted-foreground">
+                  Review faculty &amp; student applications, proofs, and maintain complete approval history.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                <select
+                  aria-label="Filter leaves by role"
+                  value={leaveRoleFilter}
+                  onChange={(e) => setLeaveRoleFilter(e.target.value as "All" | "Faculty" | "Student")}
+                  className="h-8 rounded-lg border border-input bg-background px-2 text-xs font-semibold"
+                >
+                  <option value="All">All Roles</option>
+                  <option value="Faculty">Faculty</option>
+                  <option value="Student">Student</option>
+                </select>
+                <select
+                  aria-label="Filter leaves by status"
+                  value={leaveStatusFilter}
+                  onChange={(e) => setLeaveStatusFilter(e.target.value as "All" | "Pending" | "Approved" | "Rejected")}
+                  className="h-8 rounded-lg border border-input bg-background px-2 text-xs font-semibold"
+                >
+                  <option value="All">All Statuses</option>
+                  <option value="Pending">Pending</option>
+                  <option value="Approved">Approved</option>
+                  <option value="Rejected">Rejected</option>
+                </select>
+              </div>
+            </div>
+            <div className="space-y-2.5">
+              {leaves
+                .filter((l) => (leaveRoleFilter === "All" || l.role === leaveRoleFilter) && (leaveStatusFilter === "All" || l.status === leaveStatusFilter))
+                .map((l) => (
+                  <div key={l.id} className="rounded-xl border border-border p-3 text-sm space-y-2">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <p className="font-semibold">
+                          {l.applicant} ({l.role}
+                          {l.empId ? ` • ${l.empId}` : l.className ? ` • ${l.className}` : ""})
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {l.type} • {l.fromDate} → {l.toDate}
+                        </p>
+                      </div>
+                      <span
+                        className={cn(
+                          "rounded-full px-2.5 py-0.5 text-xs font-bold",
+                          l.status === "Approved"
+                            ? "bg-kpi-mint text-status-present"
+                            : l.status === "Rejected"
+                              ? "bg-destructive/10 text-destructive"
+                              : "bg-kpi-peach text-brand-gold",
+                        )}
+                      >
+                        {l.status}
+                      </span>
+                    </div>
+                    <p className="text-xs font-medium">{l.reason}</p>
+                    {l.details && <p className="text-[11px] text-muted-foreground">{l.details}</p>}
+                    {l.proofName && (
+                      <Button type="button" variant="outline" size="sm" className="h-7 rounded-lg px-2 text-[11px]" onClick={() => setProofPreview(l)}>
+                        <Eye className="mr-1 h-3 w-3" /> View Proof ({l.proofName})
+                      </Button>
+                    )}
+                    {l.status === "Pending" ? (
+                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center pt-1">
+                        <Input
+                          aria-label={`Admin remark for ${l.applicant}`}
+                          value={remarkById[l.id] ?? ""}
+                          onChange={(e) => setRemarkById((prev) => ({ ...prev, [l.id]: e.target.value }))}
+                          placeholder="Approval / rejection remark (optional)..."
+                          className="h-8 flex-1 text-xs"
+                        />
+                        <div className="flex items-center gap-1.5">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="border-destructive/40 text-destructive hover:bg-destructive/10"
+                            onClick={() => {
+                              const remark = remarkById[l.id]?.trim() || "Rejected by Principal / School Admin.";
+                              resolveLeaveRequest(l.id, "Rejected", remark, "Principal / School Admin");
+                              toast.info(`Rejected leave for ${l.applicant}`);
+                            }}
+                          >
+                            <XCircle className="mr-1 h-3.5 w-3.5" /> Reject
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            onClick={() => {
+                              const remark = remarkById[l.id]?.trim() || "Approved by Principal / School Admin.";
+                              resolveLeaveRequest(l.id, "Approved", remark, "Principal / School Admin");
+                              toast.success(`Approved leave for ${l.applicant}`);
+                            }}
+                          >
+                            <CheckCircle2 className="mr-1 h-3.5 w-3.5" /> Approve
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      (l.reviewedAt || l.reviewRemark) && (
+                        <p className="rounded-lg bg-secondary/50 px-2.5 py-1 text-[11px] text-muted-foreground">
+                          {l.status} {l.reviewedAt ? `on ${l.reviewedAt}` : ""}
+                          {l.reviewedBy ? ` by ${l.reviewedBy}` : ""}
+                          {l.reviewRemark ? ` — ${l.reviewRemark}` : ""}
+                        </p>
+                      )
+                    )}
+                  </div>
+                ))}
+            </div>
           </div>
         </div>
       )}
@@ -235,32 +350,14 @@ export function AdminMoreServices({
       )}
 
       {active === "library" && (
-        <div className="rounded-2xl border border-border bg-surface p-5 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="font-display text-base font-bold">Librarian Desk &amp; Book Approvals</h3>
-              <p className="text-xs text-muted-foreground">
-                Review and accept student book take and return submissions
-              </p>
-            </div>
-            {pendingLibraryReviews.length > 0 && (
-              <span className="rounded-full bg-kpi-sky px-3 py-1 text-xs font-bold text-primary">
-                {pendingLibraryReviews.length} Under Review
-              </span>
-            )}
-          </div>
-          {sortedLibraryBooks.map((b) => (
-            <div
-              key={b.id}
-              className={cn(
-                "flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3.5 text-sm",
-                b.pendingAction ? "border-primary/40 bg-kpi-sky/25" : "border-border",
-              )}
-            >
-              <div className="space-y-0.5">
+        <div className="rounded-2xl border border-border bg-surface p-5 space-y-2.5">
+          <h3 className="font-display text-base font-bold">Library Catalog &amp; Issue Desk</h3>
+          {books.map((b) => (
+            <div key={b.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border p-3 text-sm">
+              <div>
                 <p className="font-semibold">{b.title}</p>
                 <p className="text-xs text-muted-foreground">
-                  ISBN {b.isbn} • {b.issuedTo ? `Issued to ${b.issuedTo} (Due ${b.dueDate})` : "In Shelf"}
+                  ISBN {b.isbn} • {b.issuedTo ? `Issued to ${b.issuedTo}` : "In Shelf"}
                 </p>
                 {b.pendingAction && (
                   <p className="text-xs font-semibold text-primary">
@@ -296,37 +393,25 @@ export function AdminMoreServices({
                   </>
                 ) : (
                   <>
-                    <span
-                      className={cn(
-                        "rounded-full px-2.5 py-0.5 text-xs font-bold",
-                        b.fine > 0
-                          ? "bg-destructive/10 text-destructive"
-                          : b.status === "Issued"
-                            ? "bg-kpi-peach text-status-leave"
-                            : "bg-kpi-mint text-status-present",
-                      )}
-                    >
-                      {b.fine > 0 ? `Fine ₹${b.fine}` : b.status === "Issued" ? "Taken" : "Available"}
+                    <span className={cn("rounded-full px-2.5 py-0.5 text-xs font-bold", b.fine > 0 ? "bg-destructive/10 text-destructive" : "bg-kpi-mint text-status-present")}>
+                      {b.fine > 0 ? `Fine ₹${b.fine}` : b.status}
                     </span>
                     <Button
                       size="sm"
                       variant="outline"
                       onClick={() => {
                         if (b.status === "Issued") {
-                          librarianUpdateBook(b.id, { status: "Available", fine: 0 });
-                          toast.success(`Marked "${b.title}" as Returned`);
+                          returnLibraryBook(b.id);
+                          toast.success(`Returned "${b.title}"`);
                         } else {
-                          librarianUpdateBook(b.id, {
-                            status: "Issued",
-                            issuedTo: "Aditya Rao",
-                            dueDate: "18 Dec 2026",
-                            fine: 0,
-                          });
-                          toast.success(`Issued "${b.title}" to Aditya Rao`);
+                          const defaultStu = students[0];
+                          if (!defaultStu) return;
+                          issueLibraryBook(b.id, defaultStu.id, "16 Dec 2026");
+                          toast.success(`Issued "${b.title}" to ${defaultStu.name}`);
                         }
                       }}
                     >
-                      {b.status === "Issued" ? "Mark Returned" : "Issue Book"}
+                      {b.status === "Issued" ? "Return" : "Issue"}
                     </Button>
                   </>
                 )}
@@ -384,17 +469,71 @@ export function AdminMoreServices({
       )}
 
       {active === "audit" && (
-        <div className="rounded-2xl border border-border bg-surface p-5 space-y-3">
-          <div className="flex items-center justify-between">
-            <h3 className="font-display text-base font-bold">Security Audit Logs & Daily Backups</h3>
-            <Button size="sm" variant="outline" onClick={() => toast.success("Encrypted database backup snapshot triggered")}>Backup Now</Button>
-          </div>
-          {AUDIT_LOGS.map((log) => (
-            <div key={log.id} className="flex justify-between rounded-xl border border-border p-3 text-xs">
-              <div><p className="font-semibold text-sm">{log.action}</p><p className="text-muted-foreground">{log.actor} • IP {log.ip}</p></div>
-              <span className="text-muted-foreground">{log.time}</span>
+        <div className="space-y-4">
+          <div className="rounded-2xl border border-border bg-surface p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-base font-bold">Security Audit Logs &amp; Daily Backups</h3>
+              <Button size="sm" variant="outline" onClick={() => toast.success("Encrypted database backup snapshot triggered")}>Backup Now</Button>
             </div>
-          ))}
+            {AUDIT_LOGS.map((log) => (
+              <div key={log.id} className="flex justify-between rounded-xl border border-border p-3 text-xs">
+                <div><p className="font-semibold text-sm">{log.action}</p><p className="text-muted-foreground">{log.actor} • IP {log.ip}</p></div>
+                <span className="text-muted-foreground">{log.time}</span>
+              </div>
+            ))}
+          </div>
+
+          <div className="rounded-2xl border border-border bg-surface p-5 space-y-3">
+            <h3 className="font-display text-base font-bold">Faculty Help &amp; Support Tickets ({supportTickets.length})</h3>
+            <div className="space-y-2.5">
+              {supportTickets.map((t) => (
+                <div key={t.id} className="rounded-xl border border-border p-3 text-xs space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-bold text-sm">
+                      {t.ticketNo} • {t.subject}
+                    </p>
+                    <span className="rounded-full bg-kpi-sky px-2.5 py-0.5 text-[11px] font-bold text-primary">
+                      {t.status}
+                    </span>
+                  </div>
+                  <p className="text-muted-foreground">
+                    {t.facultyName} • {t.category} • Priority: {t.priority} • {t.createdAt}
+                  </p>
+                  <p>{t.description}</p>
+                  {t.status !== "Resolved" && (
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                      <Input
+                        aria-label={`Support reply for ${t.ticketNo}`}
+                        value={ticketReplyById[t.id] ?? ""}
+                        onChange={(e) => setTicketReplyById((p) => ({ ...p, [t.id]: e.target.value }))}
+                        placeholder="Administration response..."
+                        className="h-8 flex-1 text-xs"
+                      />
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => {
+                          updateSupportTicketStatus(
+                            t.id,
+                            "Resolved",
+                            ticketReplyById[t.id] || "Resolved by School Administration.",
+                          );
+                          toast.success(`Resolved ${t.ticketNo}`);
+                        }}
+                      >
+                        Mark Resolved
+                      </Button>
+                    </div>
+                  )}
+                  {t.adminResponse && (
+                    <p className="rounded-lg bg-kpi-mint/50 px-2.5 py-1 text-status-present">
+                      Response: {t.adminResponse}
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
       )}
     </div>

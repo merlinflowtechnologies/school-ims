@@ -61,6 +61,10 @@ function calcExamPct(result: ExamResult): number {
   return max > 0 ? Math.round((marks / max) * 100) : 0;
 }
 
+function normalizeTermGroup(termGroup: ExamResult["termGroup"]): "Term 1" | "Term 2" {
+  return termGroup === "Term 2" || termGroup === "Term II" ? "Term 2" : "Term 1";
+}
+
 /** Builds chronological, term-over-term, and class-benchmark comparison analytics for a student. */
 export function buildStudentPerformanceAnalytics(
   results: ExamResult[],
@@ -76,7 +80,7 @@ export function buildStudentPerformanceAnalytics(
 
     return {
       examCode: res.examCode,
-      termGroup: res.termGroup,
+      termGroup: normalizeTermGroup(res.termGroup),
       examDate: res.examDate,
       studentPct,
       classAvgPct,

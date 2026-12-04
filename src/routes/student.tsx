@@ -20,9 +20,12 @@ import {
   Home,
   IdCard,
   MessageCircleQuestion,
+  Paperclip,
   Settings,
   Sparkles,
+  Upload,
   UserRound,
+  Users,
 } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell, type NavItem } from "@/components/AppShell";
@@ -35,9 +38,12 @@ import { StudentMoreServices, type StudentServiceId } from "@/components/Student
 import { StudentNotificationsView } from "@/components/StudentNotificationsView";
 import { StudentProfileView } from "@/components/StudentProfileView";
 import { StudentSettingsView } from "@/components/StudentSettingsView";
+import { TimetableView } from "@/components/TimetableView";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { summarizeAttendance } from "@/lib/attendance-utils";
-import { calculateGrade, formatINR, sortNoticesByPriority } from "@/lib/erp-seed";
+import { calculateGrade, formatINR, resolveTermFromDate, sortNoticesByPriority } from "@/lib/erp-seed";
 import type { NotificationTargetTab } from "@/lib/erp-services-data";
 import type { NoticePriority } from "@/lib/erp-types";
 import { useErp } from "@/lib/erp-store";
@@ -62,7 +68,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: "attendance", label: "Attendance", icon: CalendarCheck },
   { id: "diary", label: "Diary", icon: BookOpen },
   { id: "results", label: "Results", icon: Award },
-  { id: "profile", label: "Profile", icon: UserRound },
+  { id: "alerts", label: "Notices", icon: Bell },
 ];
 
 const NOTICE_PRIORITY_BADGE: Record<NoticePriority, { label: string; badge: string; border: string }> = {
@@ -71,8 +77,18 @@ const NOTICE_PRIORITY_BADGE: Record<NoticePriority, { label: string; badge: stri
     badge: "bg-rose-100 text-rose-800",
     border: "border-l-4 border-l-rose-500",
   },
+  Important: {
+    label: "Important",
+    badge: "bg-rose-100 text-rose-800",
+    border: "border-l-4 border-l-rose-500",
+  },
   Medium: {
     label: "Medium Priority",
+    badge: "bg-amber-100 text-amber-800",
+    border: "border-l-4 border-l-amber-500",
+  },
+  Normal: {
+    label: "Normal",
     badge: "bg-amber-100 text-amber-800",
     border: "border-l-4 border-l-amber-500",
   },
@@ -82,6 +98,12 @@ const NOTICE_PRIORITY_BADGE: Record<NoticePriority, { label: string; badge: stri
     border: "border-l-4 border-l-sky-500",
   },
 };
+
+function matchesPriorityTier(priority: NoticePriority, tier: "High" | "Medium" | "Low"): boolean {
+  if (tier === "High") return priority === "High" || priority === "Important";
+  if (tier === "Medium") return priority === "Medium" || priority === "Normal";
+  return priority === "Low";
+}
 
 const SERVICE_TITLES: Record<StudentServiceId, string> = {
   idcard: "Digital QR ID Card",
@@ -98,17 +120,45 @@ const SERVICE_TITLES: Record<StudentServiceId, string> = {
 };
 
 function StudentPortal() {
-  const { school, students, attendance, homework, toggleStudentHomeworkReview, results, timetable, notices, notifications } = useErp();
+  const {
+    school,
+    session,
+    students,
+    setActiveChild,
+    attendance,
+    homework,
+    toggleStudentHomeworkReview,
+    assignmentSubmissions,
+    submitAssignmentWork,
+    results,
+    timetable,
+    notices,
+    notifications,
+  } = useErp();
   const [tab, setTab] = useState("home");
   const [profileSub, setProfileSub] = useState<"profile" | "settings">("profile");
   const [moreSvc, setMoreSvc] = useState<StudentServiceId>("idcard");
-  const [noticeFilter, setNoticeFilter] = useState<"All" | NoticePriority>("All");
-  const prioritizedNotices = sortNoticesByPriority(notices);
+  const [noticeFilter, setNoticeFilter] = useState<"All" | "High" | "Medium" | "Low">("All");
+  const [uploadNotes, setUploadNotes] = useState<Record<string, string>>({});
+  const [uploadFiles, setUploadFiles] = useState<Record<string, string>>({});
+  const [uploadFileData, setUploadFileData] = useState<
+    Record<string, { url: string; mimeType: string }>
+  >({});
+
+  const activeChild =
+    students.find((s) => s.id === session?.activeChildId) ?? students[0]!;
+
+  const prioritizedNotices = sortNoticesByPriority(
+    notices.filter((n) => {
+      if (n.className) return n.className === activeChild.className;
+      return n.audience === "All" || n.audience === "Parents";
+    }),
+  );
   const unreadNotificationsCount = notifications.filter((n) => !n.read).length;
   const visibleNotices =
     noticeFilter === "All"
       ? prioritizedNotices
-      : prioritizedNotices.filter((n) => n.priority === noticeFilter);
+      : prioritizedNotices.filter((n) => matchesPriorityTier(n.priority, noticeFilter));
   const [serviceBackTab, setServiceBackTab] = useState<"home" | "alerts">("home");
   const openMore = (svc: StudentServiceId, from: "home" | "alerts" = "home") => {
     setMoreSvc(svc);
@@ -129,13 +179,22 @@ function StudentPortal() {
     setTab(target);
   };
 
-  const activeChild = students[0]!;
   const childAttendance = attendance.filter((a) => a.studentId === activeChild.id);
-  const term1Summary = summarizeAttendance(childAttendance.filter((a) => a.term === "Term 1"));
-  const term2Summary = summarizeAttendance(childAttendance.filter((a) => a.term === "Term 2"));
+  const term1Summary = summarizeAttendance(
+    childAttendance.filter((a) => {
+      const t = a.term ?? resolveTermFromDate(a.date);
+      return t === "Term 1" || t === "Term I";
+    }),
+  );
+  const term2Summary = summarizeAttendance(
+    childAttendance.filter((a) => {
+      const t = a.term ?? resolveTermFromDate(a.date);
+      return t === "Term 2" || t === "Term II";
+    }),
+  );
   const overallSummary = summarizeAttendance(childAttendance);
   const childHomework = homework.filter((h) => h.className === activeChild.className);
-  const pendingHw = childHomework.filter((h) => h.reviewStatus === "pending").length;
+  const pendingHw = childHomework.filter((h) => h.reviewStatus !== "done" && !h.completed).length;
   const inReviewHw = childHomework.filter((h) => h.reviewStatus === "in_review").length;
   const childResults = results.filter((r) => r.studentId === activeChild.id);
   const latestResult = childResults.at(-1) ?? results[0]!;
@@ -175,6 +234,26 @@ function StudentPortal() {
       onTabChange={setTab}
       onOpenNotifications={() => setTab("notifications")}
       notificationBadgeCount={unreadNotificationsCount}
+      headerRight={
+        <div className="flex items-center gap-1 rounded-xl bg-white/10 p-1">
+          <Users className="mx-1 h-3.5 w-3.5 text-brand-gold" />
+          {students.slice(0, 2).map((child) => (
+            <button
+              key={child.id}
+              type="button"
+              onClick={() => setActiveChild(child.id)}
+              className={cn(
+                "rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors",
+                activeChild.id === child.id
+                  ? "bg-brand-gold text-brand-gold-foreground"
+                  : "text-primary-foreground/80 hover:text-primary-foreground",
+              )}
+            >
+              {child.name.split(" ")[0]}
+            </button>
+          ))}
+        </div>
+      }
     >
       {tab === "home" && (
         <div className="space-y-5">
@@ -359,8 +438,11 @@ function StudentPortal() {
           </div>
           <div className="grid gap-3 md:grid-cols-2">
             {childHomework.map((hw) => {
-              const isDone = hw.reviewStatus === "done";
+              const isDone = hw.reviewStatus === "done" || hw.completed;
               const isInReview = hw.reviewStatus === "in_review";
+              const sub = assignmentSubmissions.find(
+                (s) => s.assignmentId === hw.id && s.studentId === activeChild.id,
+              );
               return (
                 <div key={hw.id} className="rounded-2xl border border-border bg-surface p-4 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
@@ -380,8 +462,117 @@ function StudentPortal() {
                       {isDone ? "Done • Verified" : isInReview ? "Sent for Review" : `Due ${hw.dueDate}`}
                     </span>
                   </div>
-                  <h3 className="font-display text-base font-bold">{hw.title}</h3>
-                  <p className="text-xs text-muted-foreground">{hw.description}</p>
+                  <div>
+                    <h3 className="font-display text-base font-bold">{hw.title}</h3>
+                    {(hw.unit || hw.topic) && (
+                      <p className="text-xs font-medium text-primary mt-0.5">
+                        {[hw.unit, hw.topic].filter(Boolean).join(" • ")}
+                      </p>
+                    )}
+                    <p className="mt-1 text-xs text-muted-foreground">{hw.description}</p>
+                  </div>
+
+                  {sub && (
+                    <div className="rounded-xl bg-secondary/50 p-2.5 text-xs space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1 font-semibold">
+                          <Paperclip className="h-3 w-3 text-primary" />
+                          {sub.attachmentName}
+                        </span>
+                        <span
+                          className={cn(
+                            "rounded-full px-2 py-0.5 text-[10px] font-bold capitalize",
+                            sub.status === "approved"
+                              ? "bg-kpi-mint text-status-present"
+                              : sub.status === "rejected"
+                                ? "bg-destructive/10 text-destructive"
+                                : "bg-kpi-peach text-status-leave",
+                          )}
+                        >
+                          {sub.status}
+                        </span>
+                      </div>
+                      {sub.facultyRemark && (
+                        <p className="text-[11px] text-muted-foreground">Faculty: {sub.facultyRemark}</p>
+                      )}
+                    </div>
+                  )}
+
+                  {(!sub || sub.status === "rejected") && (
+                    <div className="space-y-2 border-t border-border pt-2.5">
+                      <Input
+                        aria-label={`Work note for ${hw.title}`}
+                        value={uploadNotes[hw.id] ?? ""}
+                        onChange={(e) => setUploadNotes((p) => ({ ...p, [hw.id]: e.target.value }))}
+                        placeholder="Add short note about your work..."
+                        className="h-9 text-xs"
+                      />
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs font-medium hover:bg-accent">
+                          <Paperclip className="h-3.5 w-3.5 text-primary" />
+                          <span>{uploadFiles[hw.id] || "Attach File"}</span>
+                          <input
+                            type="file"
+                            accept=".pdf,.png,.jpg,.jpeg,.doc,.docx"
+                            className="hidden"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              if (!file) return;
+                              setUploadFiles((p) => ({ ...p, [hw.id]: file.name }));
+                              const mimeType =
+                                file.type ||
+                                (file.name.toLowerCase().endsWith(".pdf")
+                                  ? "application/pdf"
+                                  : "application/octet-stream");
+                              if (file.size <= 1_500_000 && typeof FileReader !== "undefined") {
+                                const reader = new FileReader();
+                                reader.onload = () => {
+                                  if (typeof reader.result === "string") {
+                                    setUploadFileData((p) => ({
+                                      ...p,
+                                      [hw.id]: { url: reader.result as string, mimeType },
+                                    }));
+                                  }
+                                };
+                                reader.readAsDataURL(file);
+                              } else if (typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+                                const objUrl = URL.createObjectURL(file);
+                                setUploadFileData((p) => ({
+                                  ...p,
+                                  [hw.id]: { url: objUrl, mimeType },
+                                }));
+                              }
+                            }}
+                          />
+                        </label>
+                        <Button
+                          size="sm"
+                          onClick={() => {
+                            const fileMeta = uploadFileData[hw.id];
+                            submitAssignmentWork({
+                              assignmentId: hw.id,
+                              studentId: activeChild.id,
+                              workNote: uploadNotes[hw.id] ?? "",
+                              attachmentName:
+                                uploadFiles[hw.id] ??
+                                `${activeChild.name.split(" ")[0]?.toLowerCase()}_work.pdf`,
+                              ...(fileMeta
+                                ? {
+                                    attachmentUrl: fileMeta.url,
+                                    attachmentType: fileMeta.mimeType,
+                                  }
+                                : {}),
+                            });
+                            toast.success(`Uploaded work for ${hw.title}`);
+                          }}
+                        >
+                          <Upload className="mr-1 h-3.5 w-3.5" />
+                          {sub?.status === "rejected" ? "Reupload Work" : "Upload Work"}
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                     <span className="text-xs text-muted-foreground">By {hw.assignedBy}</span>
                     {isDone ? (
@@ -448,27 +639,7 @@ function StudentPortal() {
           >
             <ArrowLeft className="h-3.5 w-3.5" /> Back to Home
           </button>
-          <div className="rounded-2xl border border-border bg-surface p-5 space-y-4">
-            <h2 className="font-display text-lg font-bold">Class Timetable — {activeChild.className}</h2>
-            <div className="grid gap-3 md:grid-cols-2">
-              {timetable.map((slot) => (
-                <div
-                  key={slot.id}
-                  className={cn(
-                    "rounded-2xl p-4 flex items-center justify-between",
-                    slot.tone === "sky" ? "bg-kpi-sky" : slot.tone === "mint" ? "bg-kpi-mint" : slot.tone === "lavender" ? "bg-kpi-lavender" : "bg-kpi-peach",
-                  )}
-                >
-                  <div>
-                    <p className="text-xs font-semibold text-muted-foreground">{slot.day} • {slot.time}</p>
-                    <p className="mt-0.5 font-display text-base font-bold">{slot.subject}</p>
-                    <p className="text-xs text-muted-foreground">{slot.teacher}</p>
-                  </div>
-                  <span className="rounded-lg bg-surface/80 px-2.5 py-1 text-xs font-semibold">{slot.room}</span>
-                </div>
-              ))}
-            </div>
-          </div>
+          <TimetableView fixedClass={activeChild.className} />
         </div>
       )}
 
@@ -530,7 +701,7 @@ function StudentPortal() {
               const count =
                 tier === "All"
                   ? prioritizedNotices.length
-                  : prioritizedNotices.filter((n) => n.priority === tier).length;
+                  : prioritizedNotices.filter((n) => matchesPriorityTier(n.priority, tier)).length;
               const selected = noticeFilter === tier;
               return (
                 <button
@@ -553,7 +724,7 @@ function StudentPortal() {
 
           <div className="space-y-3">
             {visibleNotices.map((n) => {
-              const meta = NOTICE_PRIORITY_BADGE[n.priority];
+              const meta = NOTICE_PRIORITY_BADGE[n.priority] ?? NOTICE_PRIORITY_BADGE.Medium;
               return (
                 <div
                   key={n.id}
@@ -575,13 +746,23 @@ function StudentPortal() {
                       <span className="rounded-full bg-secondary px-2.5 py-0.5 text-[11px] font-semibold text-primary">
                         {n.category}
                       </span>
+                      <span
+                        className={cn(
+                          "rounded-full px-2.5 py-0.5 text-[11px] font-semibold",
+                          n.className
+                            ? "bg-kpi-mint text-status-present"
+                            : "bg-kpi-sky text-primary",
+                        )}
+                      >
+                        {n.className ? `${n.className} Class Notice` : "School Admin"}
+                      </span>
                     </div>
                     <span className="text-xs text-muted-foreground">{n.date}</span>
                   </div>
                   <h3 className="font-display text-base font-bold">{n.title}</h3>
                   <p className="text-sm leading-relaxed text-muted-foreground">{n.body}</p>
                   <p className="text-[11px] font-medium text-muted-foreground">
-                    Audience: {n.audience}
+                    Audience: {n.audience}{n.publishedBy ? ` • Published by ${n.publishedBy}` : ""}
                   </p>
                 </div>
               );

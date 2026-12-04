@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { Bell, LogOut, type LucideIcon } from "lucide-react";
+import { ArrowLeft, Bell, LogOut, type LucideIcon } from "lucide-react";
 import { useErp } from "@/lib/erp-store";
 import { SchoolCrest } from "./SchoolCrest";
 import { cn } from "@/lib/utils";
@@ -56,7 +56,7 @@ export function AppShell({
               <p className="truncate text-xs text-sidebar-foreground/75">{portalLabel}</p>
             </div>
           </div>
-          <nav className="space-y-1" aria-label="Portal navigation">
+          <nav className="max-h-[calc(100dvh-13rem)] space-y-1 overflow-y-auto pr-1" aria-label="Portal navigation">
             {navItems.map((item) => {
               const Icon = item.icon;
               const active = activeTab === item.id;
@@ -157,10 +157,22 @@ export function AppShell({
           )}
         </header>
 
-        <main
-          key={activeTab}
-          className="mx-auto w-full max-w-6xl flex-1 px-4 py-4 lg:px-6 lg:py-6 animate-fade-up"
-        >
+        <main key={activeTab} className="mx-auto w-full min-w-0 max-w-6xl flex-1 overflow-x-hidden px-3.5 py-4 sm:px-4 lg:px-6 lg:py-6 animate-fade-up">
+          {activeTab !== "home" && !navItems.slice(0, 5).some((n) => n.id === activeTab) && (
+            <div className="mb-3 flex items-center justify-between lg:hidden">
+              <button
+                type="button"
+                onClick={() => onTabChange("home")}
+                className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-accent"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                Back to Home
+              </button>
+              <span className="text-xs font-semibold text-muted-foreground">
+                {navItems.find((n) => n.id === activeTab)?.label ?? ""}
+              </span>
+            </div>
+          )}
           {children}
         </main>
       </div>
@@ -181,12 +193,17 @@ export function AppShell({
                 aria-current={active ? "page" : undefined}
                 onClick={() => onTabChange(item.id)}
                 className={cn(
-                  "flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-xl px-0.5 py-1.5 text-[10px] tracking-tight font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  "relative flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-xl px-0.5 py-1.5 text-[10px] font-medium tracking-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   active ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground",
                 )}
               >
                 <Icon className="h-4 w-4" />
                 <span className="w-full truncate text-center">{item.label}</span>
+                {item.badge && item.badge > 0 ? (
+                  <span className="absolute right-2 top-1 grid h-4 min-w-4 place-items-center rounded-full bg-destructive px-1 text-[10px] font-bold text-destructive-foreground">
+                    {item.badge}
+                  </span>
+                ) : null}
               </button>
             );
           })}

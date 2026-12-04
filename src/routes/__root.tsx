@@ -12,8 +12,7 @@ import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
-import { Toaster } from "@/components/ui/sonner";
-import { MobilePreviewShell } from "@/components/MobilePreviewShell";
+import { DevicePreviewShell } from "@/components/DevicePreviewShell";
 import { ErpProvider } from "@/lib/erp-store";
 
 function NotFoundComponent() {
@@ -120,8 +119,12 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 });
 
 function RootShell({ children }: { children: ReactNode }) {
+  if (import.meta.env.VITE_CAPACITOR_SPA === "1") {
+    return <>{children}</>;
+  }
+
   return (
-    <html lang="en">
+    <html lang="en" data-view-mode="mobile">
       <head>
         <HeadContent />
       </head>
@@ -137,13 +140,12 @@ function RootComponent() {
   const { queryClient } = Route.useRouteContext();
 
   return (
-    <MobilePreviewShell>
-      <QueryClientProvider client={queryClient}>
-        <ErpProvider>
+    <QueryClientProvider client={queryClient}>
+      <ErpProvider>
+        <DevicePreviewShell>
           <Outlet />
-          <Toaster position="top-center" richColors offset={{ top: 68 }} />
-        </ErpProvider>
-      </QueryClientProvider>
-    </MobilePreviewShell>
+        </DevicePreviewShell>
+      </ErpProvider>
+    </QueryClientProvider>
   );
 }

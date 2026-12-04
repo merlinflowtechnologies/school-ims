@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { CreditCard, Megaphone, MessageSquareHeart, Plus, ShieldCheck } from "lucide-react";
+import { Bus, CreditCard, Megaphone, MessageSquareHeart, Plus, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { FEE_STRUCTURE, formatINR, sortNoticesByPriority } from "@/lib/erp-seed";
 import { useErp } from "@/lib/erp-store";
@@ -10,7 +10,7 @@ import { Label } from "./ui/label";
 import { Switch } from "./ui/switch";
 import { cn } from "@/lib/utils";
 
-export function AdminFinanceTransportView() {
+export function AdminFeesView() {
   const { students, receipts, payFee } = useErp();
   const [selectedStudent, setSelectedStudent] = useState(students[0]?.id ?? "stu-1");
   const [amount, setAmount] = useState("5000");
@@ -28,60 +28,85 @@ export function AdminFinanceTransportView() {
   };
 
   return (
-    <div className="space-y-5">
-      <div className="grid gap-4 lg:grid-cols-2">
-        <div className="rounded-2xl border border-border bg-surface p-5 space-y-3">
-          <h3 className="font-display text-base font-bold flex items-center gap-2">
-            <CreditCard className="h-4 w-4 text-primary" /> Fee Structure (Class I – X)
-          </h3>
-          <div className="divide-y divide-border">
-            {FEE_STRUCTURE.map((f) => (
-              <div key={f.label} className="flex justify-between py-2 text-sm">
-                <span className="text-muted-foreground">{f.label}</span>
-                <span className="font-semibold">{formatINR(f.amount)}</span>
-              </div>
-            ))}
-          </div>
+    <div className="grid gap-4 lg:grid-cols-2">
+      <div className="rounded-2xl border border-border bg-surface p-5 space-y-3">
+        <h3 className="font-display text-base font-bold flex items-center gap-2">
+          <CreditCard className="h-4 w-4 text-primary" /> Fee Structure (Class I – X)
+        </h3>
+        <div className="divide-y divide-border">
+          {FEE_STRUCTURE.map((f) => (
+            <div key={f.label} className="flex justify-between py-2 text-sm">
+              <span className="text-muted-foreground">{f.label}</span>
+              <span className="font-semibold">{formatINR(f.amount)}</span>
+            </div>
+          ))}
         </div>
+      </div>
 
-        <form onSubmit={handleCollect} className="rounded-2xl border border-border bg-surface p-5 space-y-3">
-          <h3 className="font-display text-base font-bold">Collect Fee & Issue Receipt</h3>
+      <form onSubmit={handleCollect} className="rounded-2xl border border-border bg-surface p-5 space-y-3">
+        <h3 className="font-display text-base font-bold">Collect Fee & Issue Receipt</h3>
+        <div className="space-y-1">
+          <Label htmlFor="fee-stu">Student</Label>
+          <select
+            id="fee-stu"
+            value={selectedStudent}
+            onChange={(e) => setSelectedStudent(e.target.value)}
+            className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+          >
+            {students.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name} ({s.className}) — Pending {formatINR(s.feePending)}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="grid grid-cols-2 gap-2">
           <div className="space-y-1">
-            <Label htmlFor="fee-stu">Student</Label>
+            <Label htmlFor="fee-amt">Amount (₹)</Label>
+            <Input id="fee-amt" type="number" min={1} value={amount} onChange={(e) => setAmount(e.target.value)} />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="fee-mode">Mode</Label>
             <select
-              id="fee-stu"
-              value={selectedStudent}
-              onChange={(e) => setSelectedStudent(e.target.value)}
+              id="fee-mode"
+              value={mode}
+              onChange={(e) => setMode(e.target.value as FeeReceipt["mode"])}
               className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
             >
-              {students.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name} ({s.className}) — Pending {formatINR(s.feePending)}
-                </option>
-              ))}
+              <option value="UPI">UPI</option>
+              <option value="Card">Card</option>
+              <option value="Net Banking">Net Banking</option>
             </select>
           </div>
-          <div className="grid grid-cols-2 gap-2">
-            <div className="space-y-1">
-              <Label htmlFor="fee-amt">Amount (₹)</Label>
-              <Input id="fee-amt" type="number" min={1} value={amount} onChange={(e) => setAmount(e.target.value)} />
+        </div>
+        <Button type="submit" className="w-full rounded-xl">Collect Payment ({receipts.length} receipts issued)</Button>
+      </form>
+    </div>
+  );
+}
+
+export function AdminTransportView() {
+  const { busRoutes } = useErp();
+
+  return (
+    <div className="rounded-2xl border border-border bg-surface p-5 space-y-3">
+      <h3 className="font-display text-base font-bold flex items-center gap-2">
+        <Bus className="h-4 w-4 text-primary" /> Bus & Transport Fleet ({busRoutes.length} Active Routes)
+      </h3>
+      <div className="grid gap-3 md:grid-cols-2">
+        {busRoutes.map((route) => (
+          <div key={route.id} className="rounded-xl border border-border p-4 space-y-1.5">
+            <div className="flex items-center justify-between">
+              <p className="font-display text-sm font-bold">{route.routeNo} • {route.vehicleNo}</p>
+              <span className="rounded-full bg-kpi-mint px-2.5 py-0.5 text-[11px] font-bold text-status-present">
+                {route.studentsCount} Students
+              </span>
             </div>
-            <div className="space-y-1">
-              <Label htmlFor="fee-mode">Mode</Label>
-              <select
-                id="fee-mode"
-                value={mode}
-                onChange={(e) => setMode(e.target.value as FeeReceipt["mode"])}
-                className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
-              >
-                <option value="UPI">UPI</option>
-                <option value="Card">Card</option>
-                <option value="Net Banking">Net Banking</option>
-              </select>
-            </div>
+            <p className="text-xs text-muted-foreground">{route.name}</p>
+            <p className="text-xs">Driver: <span className="font-semibold">{route.driverName}</span> ({route.driverPhone})</p>
+            <p className="text-xs text-primary font-medium">Current Stop: {route.currentStop} • ETA {route.etaMinutes}m</p>
           </div>
-          <Button type="submit" className="w-full rounded-xl">Collect Payment ({receipts.length} receipts issued)</Button>
-        </form>
+        ))}
       </div>
     </div>
   );
@@ -104,7 +129,15 @@ export function AdminCircularsPermissionsView() {
   const handlePublish = (e: FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !body.trim()) return;
-    addNotice({ title: title.trim(), body: body.trim(), audience, category: "Event", priority });
+    addNotice({
+      title: title.trim(),
+      body: body.trim(),
+      audience,
+      category: "Event",
+      publishedBy: "School Administration",
+      senderRole: "Admin",
+      priority,
+    });
     setTitle("");
     setBody("");
     toast.success(`${priority} priority circular broadcast to ${audience}`);

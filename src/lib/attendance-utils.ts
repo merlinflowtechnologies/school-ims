@@ -1,4 +1,4 @@
-import type { AttendanceTerm, DailyAttendanceEntry } from "./erp-types";
+import type { DailyAttendanceEntry, StudentTerm } from "./erp-types";
 
 export interface AttendanceSummary {
   present: number;
@@ -27,7 +27,7 @@ export interface ProjectedAttendance {
   meetsTarget: boolean;
 }
 
-export function getAttendanceTermForDate(date: string): AttendanceTerm {
+export function getAttendanceTermForDate(date: string): StudentTerm {
   const monthPart = Number(date.slice(5, 7));
   if (monthPart >= 6 && monthPart <= 10) return "Term 1";
   return "Term 2";

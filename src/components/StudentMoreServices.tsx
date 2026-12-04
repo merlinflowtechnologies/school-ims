@@ -1,4 +1,4 @@
-import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import {
   BookMarked,
   BookOpen,
@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   ClipboardList,
   Download,
+  Eye,
   FileCheck2,
   FileText,
   GraduationCap,
@@ -18,6 +19,7 @@ import {
   Pencil,
   QrCode,
   Sparkles,
+  Upload,
   Video,
   X,
 } from "lucide-react";
@@ -26,11 +28,13 @@ import {
   EXAM_SCHEDULE,
   LMS_MODULES,
   ONLINE_CLASSES,
+  type LeaveRequestItem,
   type LibraryBook,
   type StudyMaterial,
 } from "@/lib/erp-services-data";
 import { SCHOOL_SUBJECTS } from "@/lib/erp-seed";
 import { useErp } from "@/lib/erp-store";
+import { readFileAsDataOrBlobUrl } from "@/lib/file-utils";
 import type { StudentProfile } from "@/lib/erp-types";
 import { SchoolCrest } from "./SchoolCrest";
 import { StudentAssignmentsView } from "./StudentAssignmentsView";
@@ -67,38 +71,58 @@ export function StudentMoreServices({
   activeService = "idcard",
   onServiceChange,
   hideTabs = false,
+  hideNav = false,
 }: {
   student: StudentProfile;
   activeService?: StudentServiceId;
   onServiceChange?: (id: StudentServiceId) => void;
   hideTabs?: boolean;
+  hideNav?: boolean;
 }) {
   const {
     school,
-    leaves,
-    addLeaveRequest,
+    leaves: rawLeaves,
+    submitStudentLeave,
     materials,
-    libraryBooks,
+    libraryBooks: rawLibraryBooks,
     requestLibraryBookAction,
     cancelLibraryBookRequest,
     doubts,
     addStudentDoubt,
+    quizzes,
+    facultyQuizAttempts,
+    submitQuizAttempt,
+    hallTickets: rawHallTickets,
   } = useErp();
+  const leaves = useMemo(() => (Array.isArray(rawLeaves) ? rawLeaves : []), [rawLeaves]);
+  const libraryBooks = useMemo(
+    () => (Array.isArray(rawLibraryBooks) ? rawLibraryBooks : []),
+    [rawLibraryBooks],
+  );
+  const studentHallTicket = useMemo(
+    () =>
+      (Array.isArray(rawHallTickets) ? rawHallTickets : []).find(
+        (t) => t.studentId === student.id,
+      ) ?? null,
+    [rawHallTickets, student.id],
+  );
   const [localActive, setLocalActive] = useState<StudentServiceId>(activeService);
   const active = onServiceChange ? activeService : localActive;
   const setActive = (id: StudentServiceId) => {
     setLocalActive(id);
     onServiceChange?.(id);
   };
-  const proofInputRef = useRef<HTMLInputElement>(null);
   const doubtPhotoRef = useRef<HTMLInputElement>(null);
-  const [leaveType, setLeaveType] = useState<(typeof LEAVE_TYPES)[number]>("Sick Leave");
-  const [leaveStart, setLeaveStart] = useState("2026-12-08");
-  const [leaveReturn, setLeaveReturn] = useState("2026-12-10");
+  const [leaveType, setLeaveType] = useState("Casual Leave");
   const [leaveReason, setLeaveReason] = useState("");
+  const [leaveDetails, setLeaveDetails] = useState("");
+  const [leaveFrom, setLeaveFrom] = useState("2026-12-08");
+  const [leaveTo, setLeaveTo] = useState("2026-12-09");
   const [leaveProofName, setLeaveProofName] = useState("");
   const [leaveProofUrl, setLeaveProofUrl] = useState("");
-  const [leaveError, setLeaveError] = useState("");
+  const [proofPreview, setProofPreview] = useState<LeaveRequestItem | null>(null);
+  const [selectedQuizId, setSelectedQuizId] = useState<string>("");
+  const [quizAnswers, setQuizAnswers] = useState<Record<string, number>>({});
   const [noteSubject, setNoteSubject] = useState("All");
   const [libraryFilter, setLibraryFilter] = useState<"All" | "Review" | "Issued" | "Available">("All");
   const [editingBookId, setEditingBookId] = useState<string | null>(null);
@@ -112,7 +136,15 @@ export function StudentMoreServices({
   const [doubtPhotoUrl, setDoubtPhotoUrl] = useState("");
   const [doubtError, setDoubtError] = useState("");
 
-  const studentLeaves = leaves.filter((l) => l.role === "Student" && l.applicant === student.name);
+  const studentLeaves = useMemo(
+    () =>
+      leaves.filter(
+        (l) =>
+          l.role === "Student" &&
+          (l.applicantId === student.id || l.applicant === student.name),
+      ),
+    [leaves, student.id, student.name],
+  );
   const subjects = [...SCHOOL_SUBJECTS];
   const visibleMaterials =
     noteSubject === "All" ? materials : materials.filter((m) => m.subject === noteSubject);
@@ -169,21 +201,6 @@ export function StudentMoreServices({
     { id: "feedback", label: "Feedback", icon: HelpCircle },
   ];
 
-  const handleProofFile = (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    readAttachmentFile(file, (name, url) => {
-      setLeaveProofName(name);
-      setLeaveProofUrl(url);
-    });
-  };
-
-  const clearProof = () => {
-    setLeaveProofName("");
-    setLeaveProofUrl("");
-    if (proofInputRef.current) proofInputRef.current.value = "";
-  };
-
   const handleDoubtPhoto = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -201,35 +218,30 @@ export function StudentMoreServices({
 
   const handleLeave = (e: FormEvent) => {
     e.preventDefault();
-    setLeaveError("");
-    if (!leaveStart || !leaveReturn) {
-      setLeaveError("Please select both Start Date and Date of Return to school.");
+    if (!leaveFrom || !leaveTo) {
+      toast.error("Please select start and end dates");
       return;
     }
-    if (leaveReturn < leaveStart) {
-      setLeaveError("Date of Return to school cannot be earlier than Start Date.");
+    if (leaveTo < leaveFrom) {
+      toast.error("End date cannot be before start date");
       return;
     }
-    if (!leaveReason.trim()) {
-      setLeaveError("Please enter the reason for leave.");
-      return;
-    }
-
-    addLeaveRequest({
-      applicant: student.name,
-      role: "Student",
+    if (!leaveReason.trim()) return;
+    submitStudentLeave({
+      studentId: student.id,
       type: leaveType,
-      fromDate: leaveStart,
-      toDate: leaveReturn,
-      returnDate: leaveReturn,
+      fromDate: leaveFrom,
+      toDate: leaveTo,
       reason: leaveReason.trim(),
+      ...(leaveDetails.trim() ? { details: leaveDetails.trim() } : {}),
       ...(leaveProofName ? { proofName: leaveProofName } : {}),
       ...(leaveProofUrl ? { proofUrl: leaveProofUrl } : {}),
     });
-
     setLeaveReason("");
-    clearProof();
-    toast.success("Leave application submitted to class teacher");
+    setLeaveDetails("");
+    setLeaveProofName("");
+    setLeaveProofUrl("");
+    toast.success(`Leave application submitted to Class Teacher (${student.className})`);
   };
 
   const handleDoubt = (e: FormEvent) => {
@@ -258,9 +270,20 @@ export function StudentMoreServices({
     toast.success(`Doubt sent to ${doubtSubject} teacher!`);
   };
 
+  const safeQuizzes = Array.isArray(quizzes) ? quizzes : [];
+  const safeQuizAttempts = Array.isArray(facultyQuizAttempts) ? facultyQuizAttempts : [];
+  const classQuizzes = safeQuizzes.filter((q) => q.className === student.className);
+  const activeQuiz =
+    classQuizzes.find((q) => q.id === selectedQuizId) ?? classQuizzes[0] ?? null;
+  const activeAttempt = activeQuiz
+    ? safeQuizAttempts.find(
+        (a) => a.quizId === activeQuiz.id && a.studentId === student.id,
+      )
+    : undefined;
+
   return (
     <div className="space-y-4">
-      {!hideTabs && (
+      {!(hideTabs || hideNav) && (
         <div className="flex flex-wrap gap-2">
           {services.map((s) => {
             const Icon = s.icon;
@@ -307,188 +330,147 @@ export function StudentMoreServices({
       )}
 
       {active === "leave" && (
-        <div className="grid gap-4 lg:grid-cols-2">
-          <form onSubmit={handleLeave} noValidate className="rounded-2xl border border-border bg-surface p-5 space-y-4">
-            <div>
-              <h3 className="font-display text-base font-bold">Apply for Student Leave</h3>
-              <p className="text-xs text-muted-foreground">Submit dates, reason, and supporting proof to your class teacher</p>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label>Leave Type</Label>
-              <div className="grid grid-cols-3 gap-1.5">
-                {LEAVE_TYPES.map((t) => (
-                  <button
-                    key={t}
-                    type="button"
-                    onClick={() => setLeaveType(t)}
-                    className={cn(
-                      "min-h-9 rounded-xl border px-2 py-1.5 text-xs font-semibold transition-colors",
-                      leaveType === t
-                        ? "border-primary bg-primary text-primary-foreground"
-                        : "border-border bg-background text-foreground hover:bg-accent",
-                    )}
-                  >
-                    {t}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label htmlFor="leave-start">
-                  Start Date <span aria-hidden="true">*</span>
-                </Label>
-                <Input
-                  id="leave-start"
-                  name="startDate"
-                  type="date"
-                  value={leaveStart}
-                  onChange={(e) => {
-                    const next = e.target.value;
-                    setLeaveStart(next);
-                    if (leaveReturn < next) setLeaveReturn(next);
-                    setLeaveError("");
-                  }}
-                  required
-                  className="h-11 text-base sm:text-sm"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="leave-return">
-                  Date of Return to School <span aria-hidden="true">*</span>
-                </Label>
-                <Input
-                  id="leave-return"
-                  name="returnDate"
-                  type="date"
-                  min={leaveStart}
-                  value={leaveReturn}
-                  onChange={(e) => {
-                    setLeaveReturn(e.target.value);
-                    setLeaveError("");
-                  }}
-                  required
-                  className="h-11 text-base sm:text-sm"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="leave-reason">
-                Reason for Leave <span aria-hidden="true">*</span>
-              </Label>
-              <Textarea
-                id="leave-reason"
-                name="reason"
-                value={leaveReason}
-                onChange={(e) => {
-                  setLeaveReason(e.target.value);
-                  setLeaveError("");
-                }}
-                placeholder="Explain the reason for absence..."
-                rows={3}
-                required
-                className="text-base sm:text-sm"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="leave-proof">Proof Document (Medical Note / Parent Letter)</Label>
-              <input
-                ref={proofInputRef}
-                id="leave-proof"
-                name="proof"
-                type="file"
-                accept="image/*,.pdf"
-                onChange={handleProofFile}
-                className="sr-only"
-              />
-              {leaveProofName ? (
-                <div className="flex items-center justify-between gap-2 rounded-xl border border-primary/30 bg-kpi-sky/50 px-3 py-2.5 text-xs">
-                  <span className="flex min-w-0 items-center gap-2 font-semibold text-foreground">
-                    <FileText className="h-4 w-4 shrink-0 text-primary" />
-                    <span className="truncate">{leaveProofName}</span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={clearProof}
-                    aria-label="Remove attached proof"
-                    className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-surface text-muted-foreground hover:text-destructive"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
+        <div className="space-y-4">
+          {proofPreview && (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label={`Proof Preview - ${proofPreview.proofName ?? "Document"}`}
+              className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3"
+            >
+              <div className="flex max-h-[86vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-xl">
+                <div className="flex items-center justify-between border-b border-border px-4 py-3">
+                  <p className="truncate text-sm font-bold">{proofPreview.proofName}</p>
+                  <Button type="button" variant="outline" size="sm" onClick={() => setProofPreview(null)}>
+                    <X className="h-4 w-4" />
+                  </Button>
                 </div>
-              ) : (
-                <label
-                  htmlFor="leave-proof"
-                  className="flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-background px-3 py-2.5 text-xs font-semibold text-primary transition-colors hover:border-primary/50 hover:bg-accent/50"
+                <div className="flex-1 overflow-auto p-4">
+                  {proofPreview.proofUrl?.startsWith("data:image/") ? (
+                    <img src={proofPreview.proofUrl} alt={proofPreview.proofName ?? "Proof"} className="max-h-[55vh] w-full rounded-xl object-contain" />
+                  ) : proofPreview.proofUrl ? (
+                    <iframe title={proofPreview.proofName ?? "Proof"} src={proofPreview.proofUrl} className="h-[50vh] w-full rounded-xl border border-border bg-white" />
+                  ) : null}
+                </div>
+              </div>
+            </div>
+          )}
+          <div className="grid gap-4 lg:grid-cols-2">
+            <form onSubmit={handleLeave} className="rounded-2xl border border-border bg-surface p-5 space-y-3">
+              <div>
+                <h3 className="font-display text-base font-bold">Apply for Student Leave</h3>
+                <p className="text-xs text-muted-foreground">
+                  {student.name} • {student.className} — sent to Class Teacher for approval
+                </p>
+              </div>
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="stu-leave-from" className="mb-1 block text-xs font-semibold">Start Date</label>
+                  <Input id="stu-leave-from" aria-label="Leave start date" type="date" value={leaveFrom} onChange={(e) => setLeaveFrom(e.target.value)} required />
+                </div>
+                <div>
+                  <label htmlFor="stu-leave-to" className="mb-1 block text-xs font-semibold">End Date</label>
+                  <Input id="stu-leave-to" aria-label="Leave end date" type="date" value={leaveTo} min={leaveFrom} onChange={(e) => setLeaveTo(e.target.value)} required />
+                </div>
+              </div>
+              <div>
+                <label htmlFor="stu-leave-type" className="mb-1 block text-xs font-semibold">Leave Category</label>
+                <select
+                  id="stu-leave-type"
+                  aria-label="Leave category"
+                  value={leaveType}
+                  onChange={(e) => setLeaveType(e.target.value)}
+                  className="flex h-10 w-full rounded-xl border border-input bg-background px-3 py-2 text-xs font-semibold"
                 >
-                  <Paperclip className="h-4 w-4" />
-                  Attach Proof (Photo or PDF)
+                  <option value="Casual Leave">Casual Leave</option>
+                  <option value="Medical Leave">Medical Leave</option>
+                  <option value="Family Event / Travel">Family Event / Travel</option>
+                </select>
+              </div>
+              <Input aria-label="Reason for leave" value={leaveReason} onChange={(e) => setLeaveReason(e.target.value)} placeholder="Reason for leave..." required />
+              <textarea
+                aria-label="Additional leave details"
+                rows={2}
+                value={leaveDetails}
+                onChange={(e) => setLeaveDetails(e.target.value)}
+                placeholder="Additional details for class teacher (optional)..."
+                className="w-full rounded-xl border border-input bg-background px-3 py-2 text-xs"
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                <label
+                  htmlFor="stu-leave-proof"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-secondary/60 px-3 py-1.5 text-xs font-semibold hover:bg-secondary"
+                >
+                  <Upload className="h-3.5 w-3.5 text-primary" />
+                  {leaveProofName ? "Change Proof" : "Upload Supporting Proof"}
+                  <input
+                    id="stu-leave-proof"
+                    type="file"
+                    accept="image/*,.pdf,.doc,.docx"
+                    className="sr-only"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      readFileAsDataOrBlobUrl(file, (info) => {
+                        setLeaveProofName(info.name);
+                        setLeaveProofUrl(info.url);
+                        toast.success(`Attached: ${info.name}`);
+                      });
+                    }}
+                  />
                 </label>
-              )}
-            </div>
-
-            {leaveError && (
-              <p role="alert" className="rounded-xl bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive">
-                {leaveError}
-              </p>
-            )}
-
-            <Button type="submit" className="h-11 w-full rounded-xl font-semibold">
-              Submit Leave Request
-            </Button>
-          </form>
-
-          <div className="rounded-2xl border border-border bg-surface p-5 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <h3 className="font-display text-base font-bold">Leave History</h3>
-              <span className="rounded-full bg-secondary px-2.5 py-0.5 text-xs font-semibold text-primary">
-                {studentLeaves.length} Requests
-              </span>
-            </div>
-            {studentLeaves.map((l) => (
-              <div key={l.id} className="rounded-xl border border-border p-3.5 space-y-2 text-sm">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <p className="font-semibold">{l.type}</p>
-                    <p className="text-xs text-muted-foreground">
-                      Start: <span className="font-medium text-foreground">{l.fromDate}</span> • Return:{" "}
-                      <span className="font-medium text-foreground">{l.returnDate}</span>
-                    </p>
-                  </div>
-                  <span
-                    className={cn(
-                      "rounded-full px-2.5 py-0.5 text-xs font-bold",
-                      l.status === "Approved"
-                        ? "bg-kpi-mint text-status-present"
-                        : l.status === "Rejected"
-                          ? "bg-destructive/10 text-status-absent"
-                          : "bg-kpi-peach text-status-leave",
-                    )}
-                  >
-                    {l.status}
+                {leaveProofName && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-kpi-mint px-2.5 py-0.5 text-[11px] font-semibold text-status-present">
+                    <Paperclip className="h-3 w-3" /> {leaveProofName}
                   </span>
-                </div>
-                <p className="text-xs text-muted-foreground">{l.reason}</p>
-                {l.proofName && (
-                  <div className="space-y-1.5 pt-0.5">
-                    <span className="inline-flex items-center gap-1.5 rounded-lg bg-secondary px-2.5 py-1 text-[11px] font-semibold text-primary">
-                      <Paperclip className="h-3 w-3" /> Proof: {l.proofName}
-                    </span>
-                    {l.proofUrl && (
-                      <img
-                        src={l.proofUrl}
-                        alt={`Proof for ${l.type}`}
-                        className="max-h-28 rounded-lg border border-border object-cover"
-                      />
-                    )}
-                  </div>
                 )}
               </div>
-            ))}
+              <Button type="submit" className="w-full rounded-xl">Submit Leave Request</Button>
+            </form>
+            <div className="rounded-2xl border border-border bg-surface p-5 space-y-2.5">
+              <h3 className="font-display text-base font-bold">Leave History ({studentLeaves.length})</h3>
+              {studentLeaves.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
+                  No leave applications submitted for {student.name} yet.
+                </p>
+              ) : (
+                studentLeaves.map((l) => (
+                  <div key={l.id} className="rounded-xl border border-border p-3 text-sm space-y-1.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="font-semibold">{l.type} • {l.fromDate} → {l.toDate}</p>
+                        <p className="text-xs text-muted-foreground">{l.reason}</p>
+                        {l.details && <p className="text-[11px] text-muted-foreground">{l.details}</p>}
+                      </div>
+                      <span
+                        className={cn(
+                          "shrink-0 rounded-full px-2.5 py-0.5 text-xs font-bold",
+                          l.status === "Approved"
+                            ? "bg-kpi-mint text-status-present"
+                            : l.status === "Rejected"
+                              ? "bg-destructive/10 text-destructive"
+                              : "bg-kpi-peach text-status-leave",
+                        )}
+                      >
+                        {l.status}
+                      </span>
+                    </div>
+                    {l.proofName && (
+                      <Button type="button" variant="outline" size="sm" className="h-7 rounded-lg px-2 text-[11px]" onClick={() => setProofPreview(l)}>
+                        <Eye className="mr-1 h-3 w-3" /> Proof: {l.proofName}
+                      </Button>
+                    )}
+                    {(l.reviewedAt || l.reviewRemark) && (
+                      <p className="rounded-lg bg-secondary/50 px-2.5 py-1 text-[11px] text-muted-foreground">
+                        {l.status} {l.reviewedAt ? `on ${l.reviewedAt}` : ""}
+                        {l.reviewedBy ? ` by ${l.reviewedBy}` : ""}
+                        {l.reviewRemark ? ` — ${l.reviewRemark}` : ""}
+                      </p>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -499,8 +481,8 @@ export function StudentMoreServices({
           <div className="rounded-2xl border border-border bg-surface p-4 sm:p-5 space-y-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h3 className="font-display text-base font-bold">Subject-wise Notes</h3>
-                <p className="text-xs text-muted-foreground">PDF notes, worksheets &amp; revision videos</p>
+                <h3 className="font-display text-base font-bold">Study Materials &amp; Notes</h3>
+                <p className="text-xs text-muted-foreground">Subject-wise PDF notes, worksheets &amp; revision videos</p>
               </div>
               <span className="rounded-full bg-secondary px-2.5 py-0.5 text-xs font-semibold text-primary">
                 {visibleMaterials.length} Notes
@@ -618,6 +600,8 @@ export function StudentMoreServices({
             <div className="space-y-2.5">
               {visibleBooks.map((b) => {
                 const isIssued = b.status === "Issued";
+                const issuedToMe =
+                  isIssued && (b.issuedToStudentId === student.id || b.issuedTo === student.name);
                 const isUnderReview = Boolean(b.pendingAction);
                 const isEditing = editingBookId === b.id;
 
@@ -637,7 +621,8 @@ export function StudentMoreServices({
                         </p>
                         {isIssued && (
                           <p className="mt-0.5 text-xs font-medium text-foreground">
-                            Taken by <span className="font-bold">{b.issuedTo}</span> • Due {b.dueDate}
+                            Issued to: <span className="font-bold">{b.issuedTo}</span>
+                            {issuedToMe ? " (You)" : ""} • Due {b.dueDate}
                           </p>
                         )}
                         {isUnderReview && (
@@ -987,7 +972,92 @@ export function StudentMoreServices({
         </div>
       )}
 
-      {active === "quiz" && <StudentQuizView student={student} />}
+      {active === "quiz" && (
+        <div className="space-y-4">
+          <StudentQuizView student={student} />
+          {classQuizzes.length > 0 && (
+            <div className="rounded-2xl border border-border bg-surface p-4 sm:p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-display text-base font-bold">
+                    Practice Quizzes ({student.className})
+                  </h3>
+                  {activeQuiz && (
+                    <p className="text-xs text-muted-foreground">
+                      {activeQuiz.subject} • {activeQuiz.unit} • {activeQuiz.topic}
+                    </p>
+                  )}
+                </div>
+                {activeAttempt && (
+                  <span className="rounded-full bg-kpi-mint px-3 py-1 text-xs font-bold text-status-present">
+                    Completed: {activeAttempt.score}/{activeAttempt.totalQuestions} ({activeAttempt.percentage}%)
+                  </span>
+                )}
+              </div>
+
+              <select
+                aria-label="Select assigned quiz"
+                value={activeQuiz?.id ?? ""}
+                onChange={(e) => {
+                  setSelectedQuizId(e.target.value);
+                  setQuizAnswers({});
+                }}
+                className="h-9 w-full rounded-xl border border-border bg-background px-2.5 text-xs font-semibold"
+              >
+                {classQuizzes.map((q) => (
+                  <option key={q.id} value={q.id}>
+                    {q.subject}: {q.title} ({q.questions.length} MCQs)
+                  </option>
+                ))}
+              </select>
+
+              {activeQuiz && (
+                <>
+                  {activeQuiz.questions.map((q, idx) => (
+                    <div key={q.id} className="space-y-2 rounded-xl border border-border p-3.5">
+                      <p className="text-sm font-semibold">{idx + 1}. {q.question}</p>
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        {q.options.map((opt, oi) => (
+                          <button
+                            key={opt}
+                            type="button"
+                            onClick={() => setQuizAnswers((p) => ({ ...p, [q.id]: oi }))}
+                            className={cn(
+                              "rounded-lg border px-3 py-2 text-left text-xs font-medium",
+                              quizAnswers[q.id] === oi
+                                ? "border-primary bg-primary text-primary-foreground"
+                                : "border-border bg-background",
+                            )}
+                          >
+                            {opt}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                  <Button
+                    type="button"
+                    onClick={() => {
+                      const ans = activeQuiz.questions.map((q) => quizAnswers[q.id] ?? -1);
+                      const res = submitQuizAttempt({
+                        quizId: activeQuiz.id,
+                        studentId: student.id,
+                        answers: ans,
+                      });
+                      if (res) {
+                        toast.success(`Quiz completed! Score: ${res.score}/${res.totalQuestions} (${res.percentage}%)`);
+                      }
+                    }}
+                    className="rounded-xl"
+                  >
+                    {activeAttempt ? "Resubmit Practice Quiz" : "Submit Practice Quiz"}
+                  </Button>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {active === "lms" && (
         <div className="space-y-4">
@@ -1126,24 +1196,47 @@ export function StudentMoreServices({
 
       {active === "hallticket" && (
         <div className="rounded-2xl border border-border bg-surface p-5 space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <h3 className="font-display text-lg font-bold">Term Exam – II Hall Ticket</h3>
-              <p className="text-xs text-muted-foreground">{student.name} &bull; {student.className} &bull; Roll No: {student.rollNo}</p>
-            </div>
-            <Button size="sm" onClick={() => window.print()}><Download className="mr-1.5 h-4 w-4" /> Print</Button>
-          </div>
-          <div className="divide-y divide-border rounded-xl border border-border text-sm">
-            {EXAM_SCHEDULE.map((ex) => (
-              <div key={ex.id} className="space-y-0.5 px-3.5 py-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-bold">{ex.subject}</span>
-                  <span className="text-xs font-semibold text-primary">{ex.date} &bull; {ex.time}</span>
+          {studentHallTicket?.status === "Released" ? (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-display text-lg font-bold">
+                    {studentHallTicket.examTitle} Hall Ticket ({studentHallTicket.hallTicketNo})
+                  </h3>
+                  <p className="text-xs text-muted-foreground">
+                    {student.name} • {student.className} • Roll No: {student.rollNo} • {studentHallTicket.examCenter}
+                  </p>
+                  {studentHallTicket.releasedBy && (
+                    <p className="text-[11px] text-status-present font-semibold">
+                      Released on {studentHallTicket.releasedAt} by {studentHallTicket.releasedBy}
+                    </p>
+                  )}
                 </div>
-                <p className="text-xs text-muted-foreground">{ex.room} &bull; Seat {ex.seatNo} &bull; {ex.syllabus}</p>
+                <Button size="sm" onClick={() => window.print()}>
+                  <Download className="mr-1.5 h-4 w-4" /> Print
+                </Button>
               </div>
-            ))}
-          </div>
+              <div className="divide-y divide-border rounded-xl border border-border text-sm">
+                {studentHallTicket.examSchedule.map((ex) => (
+                  <div key={ex.subject} className="flex justify-between px-4 py-2.5">
+                    <span className="font-semibold">{ex.subject}</span>
+                    <span className="text-muted-foreground">
+                      {ex.date} • {ex.time}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </>
+          ) : (
+            <div className="space-y-2 py-4 text-center">
+              <FileCheck2 className="mx-auto h-8 w-8 text-muted-foreground" />
+              <h3 className="font-display text-base font-bold">Hall Ticket Not Released Yet</h3>
+              <p className="text-xs text-muted-foreground">
+                Status for {student.name} ({student.className}):{" "}
+                <strong>{studentHallTicket?.status ?? "Pending Generation"}</strong>. It will be visible here once your Class Teacher releases the class hall tickets.
+              </p>
+            </div>
+          )}
         </div>
       )}
 

@@ -1,9 +1,15 @@
 import type {
   AdmissionEnquiry,
+  AssignmentSubmission,
+  AttendanceBatchMeta,
+  AttendanceSession,
+  AttendanceTerm,
   BehaviorRecord,
   BusRoute,
   DailyAttendanceEntry,
   ExamResult,
+  FaAssessment,
+  FaMarkEntry,
   FeeItem,
   FeeReceipt,
   HomeworkItem,
@@ -164,10 +170,101 @@ export const INITIAL_RECEIPTS: FeeReceipt[] = [
 ];
 
 export const INITIAL_HOMEWORK: HomeworkItem[] = [
-  { id: "hw-1", className: "Class X - A", subject: "Maths", title: "Quadratic Equations — Exercise 4.3", description: "Solve Q1 to Q8 in your classwork notebook and show full factorization steps.", dueDate: "04 Dec 2026", assignedBy: "Dr. Priya Menon", completed: false, reviewStatus: "pending" },
-  { id: "hw-2", className: "Class X - A", subject: "Science", title: "Carbon & Its Compounds Worksheet", description: "Draw electron dot structures for methane, ethane, and ethanoic acid.", dueDate: "05 Dec 2026", assignedBy: "Aravind Kumar", completed: false, reviewStatus: "in_review" },
-  { id: "hw-3", className: "Class X - A", subject: "English", title: "Formal Letter Writing Practice", description: "Write a letter to the Municipal Commissioner on rainwater harvesting.", dueDate: "03 Dec 2026", assignedBy: "Leela Nair", completed: true, reviewStatus: "done" },
-  { id: "hw-4", className: "Class VI - B", subject: "Maths", title: "Fractions & Decimals Drill", description: "Complete workbook page 42 (Problems 1–10).", dueDate: "04 Dec 2026", assignedBy: "Dr. Priya Menon", completed: false, reviewStatus: "pending" },
+  { id: "hw-1", className: "Class X - A", subject: "Mathematics", unit: "Unit 4: Algebra", topic: "Quadratic Equations & Factorization", title: "Quadratic Equations — Exercise 4.3", description: "Solve Q1 to Q8 in your classwork notebook and show full factorization steps.", dueDate: "04 Dec 2026", assignedBy: "Dr. Priya Menon", completed: false, reviewStatus: "pending" },
+  { id: "hw-2", className: "Class X - A", subject: "Science", unit: "Unit 3: Organic Chemistry", topic: "Carbon & Its Compounds", title: "Carbon & Its Compounds Worksheet", description: "Draw electron dot structures for methane, ethane, and ethanoic acid.", dueDate: "05 Dec 2026", assignedBy: "Aravind Kumar", completed: false, reviewStatus: "in_review" },
+  { id: "hw-3", className: "Class X - A", subject: "English", unit: "Unit 2: Formal Composition", topic: "Official Letters", title: "Formal Letter Writing Practice", description: "Write a letter to the Municipal Commissioner on rainwater harvesting.", dueDate: "03 Dec 2026", assignedBy: "Leela Nair", completed: true, reviewStatus: "done" },
+  { id: "hw-4", className: "Class VI - B", subject: "Mathematics", unit: "Unit 3: Number Systems", topic: "Fractions & Decimals", title: "Fractions & Decimals Drill", description: "Complete workbook page 42 (Problems 1–10).", dueDate: "04 Dec 2026", assignedBy: "Dr. Priya Menon", completed: false, reviewStatus: "pending" },
+  { id: "hw-5", className: "Class IX - B", subject: "Mathematics", unit: "Unit 5: Geometry", topic: "Triangles & Congruence", title: "Triangle Congruence Proofs", description: "Prove SAS and ASA congruence exercises 1–5.", dueDate: "06 Dec 2026", assignedBy: "Dr. Priya Menon", completed: false, reviewStatus: "pending" },
+];
+
+export const INITIAL_SUBMISSIONS: AssignmentSubmission[] = [
+  {
+    id: "sub-1",
+    assignmentId: "hw-1",
+    studentId: "stu-1",
+    studentName: "Aditya Rao",
+    className: "Class X - A",
+    subject: "Mathematics",
+    unit: "Unit 4: Algebra",
+    topic: "Quadratic Equations & Factorization",
+    assignmentTitle: "Quadratic Equations — Exercise 4.3",
+    workNote: "Solved Q1 to Q8 showing discriminant and root factorization steps.",
+    attachmentName: "aditya_ex4_3_maths.pdf",
+    attachmentType: "application/pdf",
+    submittedDate: "2026-12-03",
+    submittedAt: "03 Dec 2026 • 05:40 PM",
+    status: "pending",
+  },
+  {
+    id: "sub-2",
+    assignmentId: "hw-1",
+    studentId: "stu-3",
+    studentName: "Bhavana K",
+    className: "Class X - A",
+    subject: "Mathematics",
+    unit: "Unit 4: Algebra",
+    topic: "Quadratic Equations & Factorization",
+    assignmentTitle: "Quadratic Equations — Exercise 4.3",
+    workNote: "Completed Q1–Q6 in notebook; attempted Q7–Q8.",
+    attachmentName: "bhavana_quadratic_notes.pdf",
+    attachmentType: "application/pdf",
+    submittedDate: "2026-12-03",
+    submittedAt: "03 Dec 2026 • 06:15 PM",
+    status: "pending",
+  },
+  {
+    id: "sub-3",
+    assignmentId: "hw-4",
+    studentId: "stu-2",
+    studentName: "Ananya Rao",
+    className: "Class VI - B",
+    subject: "Mathematics",
+    unit: "Unit 3: Number Systems",
+    topic: "Fractions & Decimals",
+    assignmentTitle: "Fractions & Decimals Drill",
+    workNote: "Completed workbook page 42 problems 1 to 10 with rough work.",
+    attachmentName: "ananya_fractions_p42.pdf",
+    attachmentType: "application/pdf",
+    submittedDate: "2026-12-04",
+    submittedAt: "04 Dec 2026 • 09:50 AM",
+    status: "pending",
+  },
+  {
+    id: "sub-4",
+    assignmentId: "hw-5",
+    studentId: "stu-6",
+    studentName: "Eshwar G",
+    className: "Class IX - B",
+    subject: "Mathematics",
+    unit: "Unit 5: Geometry",
+    topic: "Triangles & Congruence",
+    assignmentTitle: "Triangle Congruence Proofs",
+    workNote: "Attached geometric diagrams and SAS/ASA step proofs.",
+    attachmentName: "eshwar_triangles_proofs.pdf",
+    attachmentType: "application/pdf",
+    submittedDate: "2026-12-04",
+    submittedAt: "04 Dec 2026 • 10:10 AM",
+    status: "pending",
+  },
+  {
+    id: "sub-5",
+    assignmentId: "hw-2",
+    studentId: "stu-4",
+    studentName: "Charan S",
+    className: "Class X - A",
+    subject: "Science",
+    unit: "Unit 3: Organic Chemistry",
+    topic: "Carbon & Its Compounds",
+    assignmentTitle: "Carbon & Its Compounds Worksheet",
+    workNote: "Uploaded electron dot structures for methane, ethane, and ethanoic acid.",
+    attachmentName: "charan_carbon_structures.pdf",
+    attachmentType: "application/pdf",
+    submittedDate: "2026-12-02",
+    submittedAt: "02 Dec 2026 • 06:30 PM",
+    status: "approved",
+    facultyRemark: "Accurate covalent bond diagrams!",
+    reviewedAt: "03 Dec 2026",
+  },
 ];
 
 export const INITIAL_RESULTS: ExamResult[] = [
@@ -402,30 +499,161 @@ export const INITIAL_RESULTS: ExamResult[] = [
 ];
 
 export const INITIAL_TIMETABLE: TimetableSlot[] = [
-  { id: "tt-1", day: "Wed", time: "09:00 – 09:50 AM", subject: "Maths", className: "Class X - A", room: "Room 201", teacher: "Dr. Priya Menon", tone: "sky" },
+  { id: "tt-m1", day: "Mon", time: "09:00 – 09:50 AM", subject: "Mathematics", className: "Class X - A", room: "Room 201", teacher: "Dr. Priya Menon", tone: "sky" },
+  { id: "tt-m2", day: "Mon", time: "10:00 – 10:50 AM", subject: "Mathematics", className: "Class IX - B", room: "Room 109", teacher: "Dr. Priya Menon", tone: "mint" },
+  { id: "tt-m3", day: "Mon", time: "11:10 – 12:00 PM", subject: "Science", className: "Class X - A", room: "Science Lab", teacher: "Aravind Kumar", tone: "lavender" },
+  { id: "tt-t1", day: "Tue", time: "09:00 – 09:50 AM", subject: "Mathematics", className: "Class VI - B", room: "Room 105", teacher: "Dr. Priya Menon", tone: "peach" },
+  { id: "tt-t2", day: "Tue", time: "10:00 – 10:50 AM", subject: "English", className: "Class X - A", room: "Room 201", teacher: "Leela Nair", tone: "sky" },
+  { id: "tt-1", day: "Wed", time: "09:00 – 09:50 AM", subject: "Mathematics", className: "Class X - A", room: "Room 201", teacher: "Dr. Priya Menon", tone: "sky" },
   { id: "tt-2", day: "Wed", time: "10:00 – 10:50 AM", subject: "Science", className: "Class X - A", room: "Science Lab", teacher: "Aravind Kumar", tone: "mint" },
   { id: "tt-3", day: "Wed", time: "11:10 – 12:00 PM", subject: "English", className: "Class X - A", room: "Room 201", teacher: "Leela Nair", tone: "lavender" },
-  { id: "tt-4", day: "Wed", time: "01:00 – 01:50 PM", subject: "Social", className: "Class X - A", room: "Room 204", teacher: "Meera Joshi", tone: "peach" },
-  { id: "tt-5", day: "Thu", time: "09:00 – 09:50 AM", subject: "Telugu", className: "Class X - A", room: "Room 201", teacher: "Srinivasulu R", tone: "sky" },
-  { id: "tt-6", day: "Thu", time: "10:00 – 10:50 AM", subject: "Hindi", className: "Class X - A", room: "Room 201", teacher: "Kavita Sharma", tone: "mint" },
-  { id: "tt-7", day: "Thu", time: "11:10 – 12:00 PM", subject: "EVS", className: "Class X - A", room: "Eco Lab", teacher: "Aravind Kumar", tone: "lavender" },
+  { id: "tt-4", day: "Wed", time: "01:00 – 01:50 PM", subject: "Social Studies", className: "Class X - A", room: "Room 204", teacher: "Meera Joshi", tone: "peach" },
+  { id: "tt-5", day: "Thu", time: "09:00 – 09:50 AM", subject: "Mathematics", className: "Class VI - B", room: "Room 105", teacher: "Dr. Priya Menon", tone: "sky" },
+  { id: "tt-6", day: "Thu", time: "10:00 – 10:50 AM", subject: "Computer Science", className: "Class X - A", room: "Comp Lab", teacher: "Rakesh S", tone: "lavender" },
+  { id: "tt-f1", day: "Fri", time: "09:00 – 09:50 AM", subject: "Mathematics", className: "Class X - A", room: "Room 201", teacher: "Dr. Priya Menon", tone: "mint" },
+  { id: "tt-f2", day: "Fri", time: "11:10 – 12:00 PM", subject: "Mathematics", className: "Class IX - B", room: "Room 109", teacher: "Dr. Priya Menon", tone: "sky" },
+  { id: "tt-f3", day: "Fri", time: "01:00 – 01:50 PM", subject: "Science", className: "Class VI - B", room: "Room 105", teacher: "Aravind Kumar", tone: "peach" },
+  { id: "tt-s1", day: "Sat", time: "09:00 – 09:50 AM", subject: "Mathematics", className: "Class X - A", room: "Room 201", teacher: "Dr. Priya Menon", tone: "lavender" },
+  { id: "tt-s2", day: "Sat", time: "10:00 – 10:50 AM", subject: "Doubt & Revision Lab", className: "Class VI - B", room: "Room 105", teacher: "Dr. Priya Menon", tone: "mint" },
 ];
 
 export const INITIAL_NOTICES: NoticeItem[] = [
-  { id: "not-1", title: "Annual Sports Day 2026", body: "Students must report by 8:30 AM in house uniforms at the main ground on 12 Dec 2026.", date: "2h ago", audience: "All", category: "Event", priority: "Low" },
-  { id: "not-2", title: "Term-III Fee Due Reminder", body: "Kindly clear pending Term-III tuition fees before 20 Dec 2026 to avoid late charges.", date: "5h ago", audience: "Parents", category: "Fee", priority: "Medium" },
-  { id: "not-3", title: "Pre-Board Exam Schedule Released", body: "Class X Pre-Board timetable is now live under Examinations. Hall tickets open next week.", date: "1d ago", audience: "All", category: "Exam", priority: "High" },
-  { id: "not-4", title: "Science & Maths Practical Record Verification", body: "Submit signed lab manuals and project files to subject teachers by 06 Dec 2026.", date: "3h ago", audience: "All", category: "Exam", priority: "High" },
+  {
+    id: "not-1",
+    title: "Annual Sports Day 2026",
+    body: "Students must report by 8:30 AM in house uniforms at the main ground on 12 Dec 2026.",
+    date: "2h ago",
+    audience: "All",
+    category: "Event",
+    publishedBy: "School Administration",
+    senderRole: "Admin",
+    priority: "Low",
+  },
+  {
+    id: "not-2",
+    title: "Term-III Fee Due Reminder",
+    body: "Kindly clear pending Term-III tuition fees before 20 Dec 2026 to avoid late charges.",
+    date: "5h ago",
+    audience: "Parents",
+    category: "Fee",
+    publishedBy: "Accounts & Administration",
+    senderRole: "Admin",
+    priority: "Medium",
+  },
+  {
+    id: "not-3",
+    title: "Pre-Board Exam Schedule Released",
+    body: "Class X Pre-Board timetable is now live under Examinations. Hall tickets open next week.",
+    date: "1d ago",
+    audience: "All",
+    category: "Exam",
+    publishedBy: "Principal Office",
+    senderRole: "Admin",
+    priority: "High",
+  },
+  {
+    id: "not-7",
+    title: "Science & Maths Practical Record Verification",
+    body: "Submit signed lab manuals and project files to subject teachers by 06 Dec 2026.",
+    date: "3h ago",
+    audience: "All",
+    category: "Exam",
+    publishedBy: "Science & Maths Dept.",
+    senderRole: "Admin",
+    priority: "High",
+  },
+  {
+    id: "not-4",
+    title: "Faculty Academic Review & CBSE Audit Briefing",
+    body: "All teaching faculty members are requested to join the Term II syllabus review at 03:45 PM in the Auditorium.",
+    date: "3h ago",
+    audience: "Faculty",
+    category: "Event",
+    publishedBy: "School Administration",
+    senderRole: "Admin",
+    priority: "Important",
+  },
+  {
+    id: "not-5",
+    title: "Class X - A Practical Graph Sheets Reminder",
+    body: "Students of Class X - A must bring geometry boxes and signed maths lab journals tomorrow.",
+    date: "Today, 09:15 AM",
+    audience: "Class",
+    category: "Exam",
+    className: "Class X - A",
+    publishedBy: "Dr. Priya Menon (Class Teacher)",
+    senderRole: "Class Teacher",
+    priority: "Normal",
+  },
+  {
+    id: "not-6",
+    title: "Class VI - B Science Herbarium Kit Submission",
+    body: "Class VI - B students should submit leaf taxonomy notebooks in Science Lab Period 2.",
+    date: "Yesterday",
+    audience: "Class",
+    category: "Event",
+    className: "Class VI - B",
+    publishedBy: "Aravind Kumar (Class Teacher)",
+    senderRole: "Class Teacher",
+    priority: "Normal",
+  },
 ];
 
 export const INITIAL_BEHAVIOR: BehaviorRecord[] = [
-  { id: "beh-1", studentId: "stu-1", studentName: "Aditya Rao", className: "Class X - A", type: "Positive", description: "Led the inter-school Science Exhibition team to 1st place.", date: "01 Dec 2026", loggedBy: "Dr. Priya Menon" },
-  { id: "beh-2", studentId: "stu-4", studentName: "Charan S", className: "Class X - A", type: "Remark", description: "Needs to submit Mathematics lab record on time.", date: "30 Nov 2026", loggedBy: "Dr. Priya Menon" },
+  {
+    id: "beh-1",
+    studentId: "stu-1",
+    studentName: "Aditya Rao",
+    className: "Class X - A",
+    type: "Positive",
+    performanceCategory: "Teamwork & Leadership",
+    rating: 5,
+    description: "Led the inter-school Science Exhibition team to 1st place.",
+    date: "01 Dec 2026",
+    loggedBy: "Dr. Priya Menon",
+  },
+  {
+    id: "beh-2",
+    studentId: "stu-4",
+    studentName: "Charan S",
+    className: "Class X - A",
+    type: "Remark",
+    performanceCategory: "Discipline & Punctuality",
+    rating: 3,
+    description: "Needs to submit Mathematics lab record on time.",
+    date: "30 Nov 2026",
+    loggedBy: "Dr. Priya Menon",
+  },
+  {
+    id: "beh-3",
+    studentId: "stu-2",
+    studentName: "Ananya Rao",
+    className: "Class VI - B",
+    type: "Positive",
+    performanceCategory: "Academic Participation",
+    rating: 5,
+    description: "Actively explained fraction simplification steps to peers in class.",
+    date: "02 Dec 2026",
+    loggedBy: "Dr. Priya Menon",
+  },
+  {
+    id: "beh-4",
+    studentId: "stu-6",
+    studentName: "Eshwar G",
+    className: "Class IX - B",
+    type: "Remark",
+    performanceCategory: "Classroom Conduct",
+    rating: 4,
+    description: "Participated well in group quiz; encouraged to double-check geometry proofs.",
+    date: "03 Dec 2026",
+    loggedBy: "Dr. Priya Menon",
+  },
 ];
 
 export const INITIAL_MESSAGES: ParentMessage[] = [
   {
     id: "msg-1",
+    studentId: "stu-1",
     parentName: "Rao K. (Aditya's Father)",
     studentName: "Aditya Rao",
     className: "Class X - A",
@@ -433,12 +661,13 @@ export const INITIAL_MESSAGES: ParentMessage[] = [
     time: "10:24 AM",
     unread: 1,
     messages: [
-      { sender: "faculty", text: "Hello Mr. Rao, Aditya scored 98/100 in Term-I Maths. Please have him practice the Quadratic Equations sheet.", time: "10:15 AM" },
-      { sender: "parent", text: "Thank you ma'am, he will revise Chapter 4 tonight.", time: "10:24 AM" },
+      { id: "cmsg-1", sender: "faculty", text: "Hello Mr. Rao, Aditya scored 98/100 in Term-I Maths. Please have him practice the Quadratic Equations sheet.", time: "10:15 AM" },
+      { id: "cmsg-2", sender: "parent", text: "Thank you ma'am, he will revise Chapter 4 tonight.", time: "10:24 AM" },
     ],
   },
   {
     id: "msg-2",
+    studentId: "stu-3",
     parentName: "Kiran K. (Bhavana's Parent)",
     studentName: "Bhavana K",
     className: "Class X - A",
@@ -446,17 +675,75 @@ export const INITIAL_MESSAGES: ParentMessage[] = [
     time: "Yesterday",
     unread: 0,
     messages: [
-      { sender: "parent", text: "Can we schedule a brief PTM call on Friday?", time: "Yesterday" },
+      { id: "cmsg-3", sender: "parent", text: "Can we schedule a brief PTM call on Friday?", time: "Yesterday" },
     ],
   },
 ];
 
 export const INITIAL_STAFF: StaffMember[] = [
-  { id: "stf-1", empId: "F1027", name: "Dr. Priya Menon", subject: "Maths", category: "Teaching", phone: "+91 98450 22110", email: "priya.menon@merlinflow.in", status: "Present" },
-  { id: "stf-2", empId: "F1028", name: "Aravind Kumar", subject: "Science & EVS", category: "Teaching", phone: "+91 98450 33112", email: "aravind.k@merlinflow.in", status: "Present" },
-  { id: "stf-3", empId: "F1029", name: "Leela Nair", subject: "English", category: "Teaching", phone: "+91 98450 44118", email: "leela.nair@merlinflow.in", status: "Present" },
-  { id: "stf-4", empId: "F1030", name: "Srinivasulu R", subject: "Telugu & Hindi", category: "Teaching", phone: "+91 98450 55119", email: "telugu.dept@merlinflow.in", status: "Present" },
-  { id: "stf-5", empId: "N2004", name: "Meenakshi Iyer", subject: "Librarian", category: "Non-Teaching", phone: "+91 98450 66120", email: "library@merlinflow.in", status: "Present" },
+  {
+    id: "stf-1",
+    empId: "F1027",
+    name: "Dr. Priya Menon",
+    subject: "Mathematics",
+    category: "Teaching",
+    phone: "+91 98450 22110",
+    email: "priya.menon@merlinflow.in",
+    status: "Present",
+    isClassTeacher: true,
+    classTeacherOf: "Class X - A",
+    teachingSubjects: ["Mathematics"],
+  },
+  {
+    id: "stf-2",
+    empId: "F1028",
+    name: "Aravind Kumar",
+    subject: "Science",
+    category: "Teaching",
+    phone: "+91 98450 33112",
+    email: "aravind.k@merlinflow.in",
+    status: "Present",
+    isClassTeacher: true,
+    classTeacherOf: "Class VI - B",
+    teachingSubjects: ["Science"],
+  },
+  {
+    id: "stf-3",
+    empId: "F1029",
+    name: "Leela Nair",
+    subject: "English",
+    category: "Teaching",
+    phone: "+91 98450 44118",
+    email: "leela.nair@merlinflow.in",
+    status: "Present",
+    isClassTeacher: false,
+    teachingSubjects: ["English"],
+  },
+  {
+    id: "stf-4",
+    empId: "F1030",
+    name: "Rakesh S",
+    subject: "Computer Science",
+    category: "Teaching",
+    phone: "+91 98450 55119",
+    email: "rakesh.s@merlinflow.in",
+    status: "Leave",
+    isClassTeacher: true,
+    classTeacherOf: "Class IX - B",
+    teachingSubjects: ["Computer Science", "Mathematics"],
+  },
+  {
+    id: "stf-5",
+    empId: "N2004",
+    name: "Suresh Babu",
+    subject: "Transport Coordinator",
+    category: "Non-Teaching",
+    phone: "+91 98450 66120",
+    email: "transport@merlinflow.in",
+    status: "Present",
+    isClassTeacher: false,
+    teachingSubjects: [],
+  },
 ];
 
 export const INITIAL_ADMISSIONS: AdmissionEnquiry[] = [
@@ -485,17 +772,198 @@ export function calculateGrade(marks: number, maxMarks = 100): string {
 
 export const NOTICE_PRIORITY_RANK: Record<NoticePriority, number> = {
   High: 0,
+  Important: 0,
   Medium: 1,
+  Normal: 1,
   Low: 2,
 };
 
 /** Orders school notices strictly from High -> Medium -> Low priority while preserving order within each tier. */
 export function sortNoticesByPriority(notices: NoticeItem[]): NoticeItem[] {
   return [...notices].sort(
-    (a, b) => NOTICE_PRIORITY_RANK[a.priority] - NOTICE_PRIORITY_RANK[b.priority],
+    (a, b) =>
+      (NOTICE_PRIORITY_RANK[a.priority ?? "Medium"] ?? 1) -
+      (NOTICE_PRIORITY_RANK[b.priority ?? "Medium"] ?? 1),
   );
 }
 
 export function formatINR(amount: number): string {
   return `₹${amount.toLocaleString("en-IN")}`;
+}
+
+/**
+ * Automatically settles Term I (Apr-Sep) vs Term II (Oct-Mar) from an ISO date (YYYY-MM-DD).
+ */
+export function resolveTermFromDate(dateIso: string): AttendanceTerm {
+  const parts = dateIso.split("-");
+  const month = Number(parts[1]);
+  if (month >= 4 && month <= 9) return "Term I";
+  return "Term II";
+}
+
+export const MAX_ATTENDANCE_EDIT_DAYS = 3;
+
+export function getLocalTodayIso(now = new Date()): string {
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+export function getDaysBeforeToday(dateIso: string, todayIso = getLocalTodayIso()): number {
+  const [ty, tm, td] = todayIso.split("-").map(Number);
+  const [dy, dm, dd] = dateIso.split("-").map(Number);
+  if (!ty || !tm || !td || !dy || !dm || !dd) return 0;
+  const todayUtc = Date.UTC(ty, tm - 1, td);
+  const targetUtc = Date.UTC(dy, dm - 1, dd);
+  return Math.round((todayUtc - targetUtc) / (1000 * 60 * 60 * 24));
+}
+
+export function getCurrentMonthKey(now = new Date()): string {
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  return `${year}-${month}`;
+}
+
+export function getAttendanceBatchKey(
+  className: string,
+  date: string,
+  session: AttendanceSession,
+): string {
+  return `${className}__${date}__${session}`;
+}
+
+export function formatAttendanceDateLabel(dateIso: string): string {
+  const [y, m, d] = dateIso.split("-").map(Number);
+  if (!y || !m || !d) return dateIso;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.toLocaleDateString("en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+export const MARKS_TERMS: AttendanceTerm[] = ["Term I", "Term II"];
+export const FA_ASSESSMENTS: FaAssessment[] = ["FA 1", "FA 2", "FA 3", "FA 4"];
+export const DEFAULT_SUBJECTS: string[] = [
+  "Mathematics",
+  "Science",
+  "Social Studies",
+  "English",
+  "Hindi / 2nd Lang",
+  "Computer Science",
+];
+
+export function buildInitialFaMarks(
+  students: StudentProfile[],
+  results: ExamResult[],
+): FaMarkEntry[] {
+  const entries: FaMarkEntry[] = [];
+  const seen = new Set<string>();
+  const studentMap = new Map(students.map((s) => [s.id, s]));
+
+  for (const res of results) {
+    const stu = studentMap.get(res.studentId);
+    if (!stu) continue;
+    const term: AttendanceTerm = res.term.includes("II") ? "Term II" : "Term I";
+    for (const sub of res.subjects) {
+      const id = `${stu.id}__${sub.subject}__${term}__FA 1`;
+      seen.add(id);
+      entries.push({
+        id,
+        studentId: stu.id,
+        className: stu.className,
+        subject: sub.subject,
+        term,
+        fa: "FA 1",
+        marks: sub.marks,
+        maxMarks: sub.maxMarks,
+        grade: sub.grade,
+        updatedAt: "02 Dec 2026",
+      });
+    }
+  }
+
+  // Seed comprehensive Term I & Term II + FA 1..4 marks across classes, subjects, and students
+  const analyticsSubjects = ["Mathematics", "Science", "English", "Social Studies"];
+  const studentBaseScores: Record<string, Record<string, number>> = {
+    "stu-1": { Mathematics: 96, Science: 93, English: 90, "Social Studies": 91 },
+    "stu-2": { Mathematics: 94, Science: 91, English: 95, "Social Studies": 88 },
+    "stu-3": { Mathematics: 86, Science: 84, English: 88, "Social Studies": 82 },
+    "stu-4": { Mathematics: 72, Science: 68, English: 75, "Social Studies": 70 },
+    "stu-5": { Mathematics: 90, Science: 89, English: 86, "Social Studies": 85 },
+    "stu-6": { Mathematics: 81, Science: 78, English: 76, "Social Studies": 74 },
+  };
+  const faDeltas: Record<FaAssessment, number> = {
+    "FA 1": 0,
+    "FA 2": -3,
+    "FA 3": 2,
+    "FA 4": -1,
+  };
+
+  for (const stu of students) {
+    for (const subject of analyticsSubjects) {
+      const base = studentBaseScores[stu.id]?.[subject] ?? 80;
+      for (const term of MARKS_TERMS) {
+        const termShift = term === "Term II" ? 1 : 0;
+        for (const fa of FA_ASSESSMENTS) {
+          const id = `${stu.id}__${subject}__${term}__${fa}`;
+          if (seen.has(id)) continue;
+          seen.add(id);
+          const rawScore = Math.max(40, Math.min(100, base + faDeltas[fa] + termShift));
+          entries.push({
+            id,
+            studentId: stu.id,
+            className: stu.className,
+            subject,
+            term,
+            fa,
+            marks: rawScore,
+            maxMarks: 100,
+            grade: calculateGrade(rawScore, 100),
+            updatedAt: "03 Dec 2026",
+          });
+        }
+      }
+    }
+  }
+
+  return entries;
+}
+
+export function buildInitialAttendanceBatches(
+  students: StudentProfile[],
+  attendance: DailyAttendanceEntry[],
+): AttendanceBatchMeta[] {
+  const seen = new Set<string>();
+  const batches: AttendanceBatchMeta[] = [];
+  const studentMap = new Map(students.map((s) => [s.id, s]));
+
+  for (const entry of attendance) {
+    const stu = studentMap.get(entry.studentId);
+    if (!stu) continue;
+    const term: AttendanceTerm =
+      entry.term === "Term 1" || entry.term === "Term I"
+        ? "Term I"
+        : entry.term === "Term 2" || entry.term === "Term II"
+          ? "Term II"
+          : resolveTermFromDate(entry.date);
+    for (const session of ["AM", "PM"] as const) {
+      const key = getAttendanceBatchKey(stu.className, entry.date, session);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      batches.push({
+        key,
+        className: stu.className,
+        date: entry.date,
+        session,
+        term,
+        uploadedAt: `${formatAttendanceDateLabel(entry.date)} • 09:15 AM`,
+        editCount: 0,
+      });
+    }
+  }
+  return batches;
 }

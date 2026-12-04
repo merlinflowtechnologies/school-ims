@@ -22,16 +22,16 @@ import {
   getFeeInstallmentPresets,
   validateFeeAmount,
 } from "@/lib/fee-utils";
-import { FEE_STRUCTURE, formatINR } from "@/lib/erp-seed";
+import { FEE_STRUCTURE, formatINR, resolveTermFromDate } from "@/lib/erp-seed";
 import { useErp } from "@/lib/erp-store";
-import type { AttendanceTerm, FeeReceipt, StudentProfile } from "@/lib/erp-types";
+import type { FeeReceipt, StudentProfile, StudentTerm } from "@/lib/erp-types";
 import { AttendanceRing } from "./AttendanceRing";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 import { cn } from "@/lib/utils";
 
-type TermFilter = AttendanceTerm | "Overall";
+type TermFilter = StudentTerm | "Overall";
 
 export function StudentAttendanceView({ student }: { student: StudentProfile }) {
   const { attendance, studentSettings } = useErp();
@@ -52,8 +52,14 @@ export function StudentAttendanceView({ student }: { student: StudentProfile }) 
     .filter((a) => a.studentId === student.id)
     .sort((a, b) => b.date.localeCompare(a.date));
 
-  const term1Records = studentRecords.filter((a) => a.term === "Term 1");
-  const term2Records = studentRecords.filter((a) => a.term === "Term 2");
+  const term1Records = studentRecords.filter((a) => {
+    const t = a.term ?? resolveTermFromDate(a.date);
+    return t === "Term 1" || t === "Term I";
+  });
+  const term2Records = studentRecords.filter((a) => {
+    const t = a.term ?? resolveTermFromDate(a.date);
+    return t === "Term 2" || t === "Term II";
+  });
 
   const term1Summary = summarizeAttendance(term1Records);
   const term2Summary = summarizeAttendance(term2Records);

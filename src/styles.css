@@ -11,6 +11,46 @@
 
 @custom-variant dark (&:is(.dark *));
 
+@custom-variant sm {
+  @media (width >= 40rem) {
+    :where(html:not([data-view-mode="mobile"])) & {
+      @slot;
+    }
+  }
+}
+
+@custom-variant md {
+  @media (width >= 48rem) {
+    :where(html:not([data-view-mode="mobile"])) & {
+      @slot;
+    }
+  }
+}
+
+@custom-variant lg {
+  @media (width >= 64rem) {
+    :where(html:not([data-view-mode="mobile"])) & {
+      @slot;
+    }
+  }
+}
+
+@custom-variant xl {
+  @media (width >= 80rem) {
+    :where(html:not([data-view-mode="mobile"])) & {
+      @slot;
+    }
+  }
+}
+
+@custom-variant 2xl {
+  @media (width >= 96rem) {
+    :where(html:not([data-view-mode="mobile"])) & {
+      @slot;
+    }
+  }
+}
+
 /*
  * Design system definition.
  *
@@ -292,5 +332,231 @@
   }
   &:active {
     transform: scale(0.97);
+  }
+}
+
+/* Mobile APK preview frame & viewport toolbar on desktop screens */
+.preview-toolbar {
+  display: none;
+}
+
+.preview-stage,
+.preview-canvas,
+.phone-bezel,
+.phone-screen,
+.phone-scroll {
+  display: contents;
+}
+
+@media (min-width: 640px) {
+  .preview-stage {
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .preview-stage[data-viewport="android"],
+  .preview-stage[data-viewport="phone"] {
+    background: radial-gradient(circle at 50% 18%, #0d1b3e 0%, #060d20 55%, #040814 100%);
+  }
+
+  .preview-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-shrink: 0;
+    min-height: 48px;
+    padding: 0.5rem 1rem;
+    background: #081229;
+    border-bottom: 1px solid rgb(255 255 255 / 0.08);
+    color: #e2e8f0;
+  }
+
+  .preview-toolbar-left {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    min-width: 0;
+  }
+
+  .preview-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0.25rem 0.625rem;
+    border-radius: 0.5rem;
+    border: 1px solid rgb(250 204 21 / 0.35);
+    background: rgb(250 204 21 / 0.14);
+    color: #facc15;
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+  }
+
+  .preview-badge[data-viewport="desktop"] {
+    border-color: rgb(96 165 250 / 0.35);
+    background: rgb(96 165 250 / 0.14);
+    color: #93c5fd;
+  }
+
+  .preview-subtitle {
+    display: none;
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: rgb(148 163 184 / 0.85);
+    white-space: nowrap;
+  }
+
+  @media (min-width: 768px) {
+    .preview-subtitle {
+      display: inline;
+    }
+  }
+
+  .preview-toolbar-right {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+  }
+
+  .preview-preset-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0.375rem 0.75rem;
+    border-radius: 0.5rem;
+    border: 1px solid rgb(255 255 255 / 0.1);
+    background: rgb(255 255 255 / 0.06);
+    color: #cbd5e1;
+    font-size: 0.75rem;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+  }
+
+  .preview-preset-btn:hover {
+    background: rgb(255 255 255 / 0.12);
+    color: #f8fafc;
+  }
+
+  .preview-preset-btn.is-active {
+    border-color: #facc15;
+    background: #facc15;
+    color: #09132c;
+    font-weight: 700;
+    box-shadow: 0 2px 10px rgb(250 204 21 / 0.25);
+  }
+
+  .preview-reload-btn {
+    display: inline-grid;
+    place-items: center;
+    width: 1.875rem;
+    height: 1.875rem;
+    border-radius: 0.5rem;
+    border: 1px solid rgb(255 255 255 / 0.1);
+    background: rgb(255 255 255 / 0.06);
+    color: #cbd5e1;
+    cursor: pointer;
+    transition: background-color 150ms ease, color 150ms ease;
+  }
+
+  .preview-reload-btn:hover {
+    background: rgb(255 255 255 / 0.12);
+    color: #ffffff;
+  }
+
+  .preview-canvas[data-viewport="android"],
+  .preview-canvas[data-viewport="phone"] {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.625rem;
+    overflow: auto;
+  }
+
+  .phone-bezel[data-viewport="android"],
+  .phone-bezel[data-viewport="phone"] {
+    display: flex;
+    padding: 6px;
+    border-radius: 28px;
+    background: #141d31;
+    border: 1px solid rgb(255 255 255 / 0.12);
+    box-shadow:
+      0 20px 50px -15px rgb(0 0 0 / 0.78),
+      0 0 0 1px rgb(255 255 255 / 0.05) inset;
+  }
+
+  .phone-screen[data-viewport="android"],
+  .phone-screen[data-viewport="phone"] {
+    position: relative;
+    overflow: hidden;
+    border-radius: 22px;
+    background: var(--background);
+    transform: translateZ(0);
+    display: flex;
+    flex-direction: column;
+  }
+
+  .phone-screen[data-viewport="android"] {
+    width: 332px;
+    height: min(600px, calc(100dvh - 5.5rem));
+  }
+
+  .phone-screen[data-viewport="phone"] {
+    width: 356px;
+    height: min(650px, calc(100dvh - 5.5rem));
+  }
+
+  .phone-scroll[data-viewport="android"],
+  .phone-scroll[data-viewport="phone"] {
+    display: block;
+    flex: 1;
+    min-height: 0;
+    height: 100%;
+    overflow-y: auto;
+    overflow-x: hidden;
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in oklab, var(--foreground) 20%, transparent) transparent;
+  }
+
+  .phone-scroll[data-viewport="android"]::-webkit-scrollbar,
+  .phone-scroll[data-viewport="phone"]::-webkit-scrollbar {
+    width: 4px;
+  }
+
+  .phone-scroll[data-viewport="android"]::-webkit-scrollbar-thumb,
+  .phone-scroll[data-viewport="phone"]::-webkit-scrollbar-thumb {
+    border-radius: 9999px;
+    background: color-mix(in oklab, var(--foreground) 20%, transparent);
+  }
+
+  .preview-canvas[data-viewport="desktop"],
+  .phone-bezel[data-viewport="desktop"],
+  .phone-screen[data-viewport="desktop"] {
+    display: contents;
+  }
+
+  .phone-scroll[data-viewport="desktop"] {
+    display: block;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+
+  .phone-scroll .min-h-dvh,
+  .phone-scroll .min-h-screen {
+    min-height: 100%;
+  }
+
+  .phone-scroll[data-viewport="desktop"] .h-dvh {
+    height: calc(100dvh - 48px);
   }
 }
