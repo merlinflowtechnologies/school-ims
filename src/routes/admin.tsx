@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { useEffect, useState, type FormEvent } from "react";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import {
   Award,
   Bell,
@@ -35,6 +35,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatAttendanceDateLabel, formatINR } from "@/lib/erp-seed";
 import { ALL_ACADEMIC_SUBJECTS } from "@/lib/faculty-access";
+import { getPortalRouteForRole, isPortalRoleEnabled } from "@/lib/portal-routing";
 import { useErp } from "@/lib/erp-store";
 import { cn } from "@/lib/utils";
 
@@ -49,8 +50,27 @@ export const Route = createFileRoute("/admin")({
       { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
-  component: AdminPortal,
+  component: AdminPortalGuard,
 });
+
+function AdminPortalGuard() {
+  const { session, hydrated } = useErp();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    if (!hydrated || isPortalRoleEnabled("admin")) return;
+    navigate({
+      to: session && isPortalRoleEnabled(session.role) ? getPortalRouteForRole(session.role) : "/",
+      replace: true,
+    });
+  }, [hydrated, session, navigate]);
+
+  if (!isPortalRoleEnabled("admin")) {
+    return null;
+  }
+
+  return <AdminPortal />;
+}
 
 const NAV_ITEMS: NavItem[] = [
   { id: "home", label: "Dashboard", icon: Home },

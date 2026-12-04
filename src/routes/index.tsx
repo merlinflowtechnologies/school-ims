@@ -1,10 +1,15 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { ArrowRight, Eye, EyeOff, GraduationCap, Lock, ShieldCheck, Users } from "lucide-react";
+import { ArrowRight, Eye, EyeOff, GraduationCap, Lock, Users } from "lucide-react";
 import { toast } from "sonner";
 import { SCHOOL_TENANTS } from "@/lib/erp-seed";
 import { findSchoolByCode, useErp } from "@/lib/erp-store";
-import type { UserRole } from "@/lib/erp-types";
+import {
+  getPortalRouteForRole,
+  isPortalRoleEnabled,
+  normalizeActivePortalRole,
+  type ActivePortalRole,
+} from "@/lib/portal-routing";
 import { SchoolCrest } from "@/components/SchoolCrest";
 import { SplashScreen } from "@/components/SplashScreen";
 import { Button } from "@/components/ui/button";
@@ -16,7 +21,7 @@ export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
       { title: "MERLINFLOW – White-Label School ERP Login" },
-      { name: "description", content: "Sign in with your School Code to access Student, Faculty, or Admin portals." },
+      { name: "description", content: "Sign in with your School Code to access Student or Teacher portals." },
       { property: "og:title", content: "MERLINFLOW – White-Label School ERP Login" },
       { property: "og:description", content: "One multi-tenant School ERP for K-10 schools with dynamic school branding." },
       { property: "og:type", content: "website" },
@@ -26,10 +31,9 @@ export const Route = createFileRoute("/")({
   component: LoginPage,
 });
 
-const ROLES: { id: UserRole; label: string; desc: string; icon: typeof GraduationCap }[] = [
-  { id: "student", label: "Student / Parent", desc: "Attendance, Fees & Diary", icon: GraduationCap },
-  { id: "faculty", label: "Faculty", desc: "AM/PM Attendance & Marks", icon: Users },
-  { id: "admin", label: "School Admin", desc: "Operations, Fees & Reports", icon: ShieldCheck },
+const ROLES: { id: ActivePortalRole; label: string; desc: string; icon: typeof GraduationCap }[] = [
+  { id: "student", label: "Student", desc: "Attendance, Results & Diary", icon: GraduationCap },
+  { id: "faculty", label: "Teacher", desc: "AM/PM Attendance & Marks", icon: Users },
 ];
 
 function LoginPage() {
@@ -37,7 +41,7 @@ function LoginPage() {
   const navigate = useNavigate();
   const [showSplash, setShowSplash] = useState(true);
   const [schoolCode, setSchoolCode] = useState("MERLIN01");
-  const [role, setRole] = useState<UserRole>("student");
+  const [role, setRole] = useState<ActivePortalRole>("student");
   const [password, setPassword] = useState("merlin123");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
@@ -57,8 +61,8 @@ function LoginPage() {
   }, [matchedSchool]);
 
   useEffect(() => {
-    if (!hydrated || !session) return;
-    navigate({ to: session.role === "admin" ? "/admin" : session.role === "faculty" ? "/faculty" : "/student" });
+    if (!hydrated || !session || !isPortalRoleEnabled(session.role)) return;
+    navigate({ to: getPortalRouteForRole(session.role) });
   }, [hydrated, session, navigate]);
 
   const handleSubmit = (e: FormEvent) => {
@@ -73,9 +77,10 @@ function LoginPage() {
       setError("Please enter a valid password (at least 4 characters).");
       return;
     }
-    login(found.code, role);
+    const targetRole = normalizeActivePortalRole(role);
+    login(found.code, targetRole);
     toast.success(`Signed in to ${found.name}`);
-    navigate({ to: role === "admin" ? "/admin" : role === "faculty" ? "/faculty" : "/student" });
+    navigate({ to: getPortalRouteForRole(targetRole) });
   };
 
   if (showSplash && !session) {
@@ -116,7 +121,7 @@ function LoginPage() {
 
             <div className="space-y-1.5">
               <Label>Select Portal</Label>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 gap-2">
                 {ROLES.map((r) => {
                   const Icon = r.icon;
                   const active = role === r.id;

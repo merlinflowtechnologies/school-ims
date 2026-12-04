@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import {
   ArrowLeft,
   Award,
@@ -45,6 +45,7 @@ import { summarizeAttendance } from "@/lib/attendance-utils";
 import { calculateGrade, formatINR, resolveTermFromDate, sortNoticesByPriority } from "@/lib/erp-seed";
 import type { NotificationTargetTab } from "@/lib/erp-services-data";
 import type { NoticePriority } from "@/lib/erp-types";
+import { getPortalRouteForRole, isPortalRoleEnabled } from "@/lib/portal-routing";
 import { useErp } from "@/lib/erp-store";
 import { cn } from "@/lib/utils";
 
@@ -122,6 +123,7 @@ function StudentPortal() {
   const {
     school,
     session,
+    hydrated,
     students,
     attendance,
     homework,
@@ -133,6 +135,18 @@ function StudentPortal() {
     notices,
     notifications,
   } = useErp();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    if (!hydrated) return;
+    if (!session || !isPortalRoleEnabled(session.role)) {
+      navigate({ to: "/", replace: true });
+      return;
+    }
+    if (session.role !== "student") {
+      navigate({ to: getPortalRouteForRole(session.role), replace: true });
+    }
+  }, [hydrated, session, navigate]);
   const [tab, setTab] = useState("home");
   const [profileSub, setProfileSub] = useState<"profile" | "settings">("profile");
   const [moreSvc, setMoreSvc] = useState<StudentServiceId>("idcard");

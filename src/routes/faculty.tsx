@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import {
   ArrowLeftRight,
   Bell,
@@ -51,6 +51,7 @@ import { FacultyStudyMaterialsView } from "@/components/FacultyStudyMaterialsVie
 import { FacultySubstitutionView } from "@/components/FacultySubstitutionView";
 import { ServiceIconGrid, type ServiceIconItem } from "@/components/ServiceIconGrid";
 import { TimetableView } from "@/components/TimetableView";
+import { getPortalRouteForRole, isPortalRoleEnabled } from "@/lib/portal-routing";
 import { useErp } from "@/lib/erp-store";
 
 export const Route = createFileRoute("/faculty")({
@@ -96,6 +97,8 @@ const BASE_NAV_ITEMS: NavItem[] = [
 function FacultyPortal() {
   const {
     school,
+    session,
+    hydrated,
     assignmentSubmissions,
     timetable,
     messages,
@@ -104,6 +107,18 @@ function FacultyPortal() {
     facultySettings,
     leaves,
   } = useErp();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    if (!hydrated) return;
+    if (!session || !isPortalRoleEnabled(session.role)) {
+      navigate({ to: "/", replace: true });
+      return;
+    }
+    if (session.role !== "faculty") {
+      navigate({ to: getPortalRouteForRole(session.role), replace: true });
+    }
+  }, [hydrated, session, navigate]);
 
   const [tab, setTab] = useState<string>(() => facultySettings.defaultLandingTab || "home");
   const isClassTeacher = Boolean(facultyAccess.isClassTeacher && facultyAccess.classTeacherOf);

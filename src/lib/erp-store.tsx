@@ -78,6 +78,7 @@ import {
   type TeacherFeedbackItem,
 } from "./erp-services-data";
 import { resolveFacultyAccess, type ResolvedFacultyAccess } from "./faculty-access";
+import { isPortalRoleEnabled, normalizeActivePortalRole } from "./portal-routing";
 import type {
   AdmissionEnquiry,
   AssignmentSubmission,
@@ -804,6 +805,10 @@ export function ErpProvider({ children }: { children: ReactNode }) {
         setState((prev) => ({
           ...prev,
           ...parsed,
+          session:
+            parsed.session && isPortalRoleEnabled(parsed.session.role)
+              ? parsed.session
+              : null,
           ...(nextStudents ? { students: nextStudents } : {}),
           ...(normalizedAttendance ? { attendance: normalizedAttendance } : {}),
           ...(nextResults ? { results: nextResults } : {}),
@@ -984,14 +989,15 @@ export function ErpProvider({ children }: { children: ReactNode }) {
 
   const login = (schoolCode: string, role: UserRole) => {
     const matched = findSchoolByCode(schoolCode) ?? SCHOOL_TENANTS[0]!;
+    const resolvedRole = isPortalRoleEnabled(role) ? role : normalizeActivePortalRole(role);
     const userName =
-      role === "admin" ? "School Admin" : role === "faculty" ? "Dr. Priya Menon" : "Rao K. (Parent)";
+      resolvedRole === "faculty" ? "Dr. Priya Menon" : "Rao K. (Parent)";
     setState((prev) => ({
       ...prev,
       session: {
         schoolCode: matched.code,
-        role,
-        userId: role === "admin" ? "ADM01" : role === "faculty" ? "F1027" : "PAR01",
+        role: resolvedRole,
+        userId: resolvedRole === "faculty" ? "F1027" : "PAR01",
         userName,
         activeChildId: "stu-1",
       },
