@@ -68,6 +68,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: "attendance", label: "Attendance", icon: CalendarCheck },
   { id: "diary", label: "Diary", icon: BookOpen },
   { id: "results", label: "Results", icon: Award },
+  { id: "profile", label: "Profile", icon: UserRound },
   { id: "alerts", label: "Notices", icon: Bell },
 ];
 
@@ -250,12 +251,17 @@ function StudentPortal() {
     { id: "feedback", label: "Feedback & Help", icon: HelpCircle, tone: "peach", onClick: () => openMore("feedback") },
   ];
 
+  const handleTabChange = (nextTab: string) => {
+    if (nextTab === "profile") setProfileSub("profile");
+    setTab(nextTab);
+  };
+
   return (
     <AppShell
       portalLabel="Student Portal"
       navItems={NAV_ITEMS}
       activeTab={tab}
-      onTabChange={setTab}
+      onTabChange={handleTabChange}
       onOpenNotifications={() => setTab("notifications")}
       notificationBadgeCount={unreadNotificationsCount}
     >

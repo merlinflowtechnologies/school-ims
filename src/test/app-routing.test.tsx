@@ -840,4 +840,54 @@ describe("App routing & fresh Student-Teacher workflow", () => {
       }
     }
   });
+
+  it("shows Profile instead of Notices in Student Portal mobile bottom navigation", () => {
+    const studentInitial = {
+      ...DEFAULT_STATE,
+      students: [
+        {
+          id: "stu-nav-1",
+          admissionNo: "MF2026-101",
+          name: "zcxn",
+          className: "Class X - A",
+          rollNo: 1,
+          parentName: "Parent",
+          parentPhone: "9999999999",
+          bloodGroup: "O+",
+          busRouteId: "",
+          attendancePct: 0,
+          feePaid: 0,
+          feePending: 0,
+          status: "active" as const,
+        },
+      ],
+      session: {
+        schoolCode: "MERLIN01",
+        role: "student" as const,
+        userId: "stu-nav-1",
+        userName: "zcxn",
+        activeChildId: "stu-nav-1",
+      },
+    };
+
+    act(() => {
+      root.render(
+        <ErpProvider initialData={studentInitial}>
+          <StudentPortal />
+        </ErpProvider>,
+      );
+    });
+
+    const mobileNav = container.querySelector('nav[aria-label="Mobile navigation"]') as HTMLElement;
+    const labels = Array.from(mobileNav.querySelectorAll("button")).map((b) => b.textContent?.trim());
+    expect(labels).toEqual(["Home", "Attendance", "Diary", "Results", "Profile"]);
+
+    const profileBtn = Array.from(mobileNav.querySelectorAll("button")).find(
+      (b) => b.textContent?.trim() === "Profile",
+    ) as HTMLButtonElement;
+    act(() => {
+      profileBtn.click();
+    });
+    expect(container.textContent).toContain("Student Profile");
+  });
 });
