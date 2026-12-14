@@ -17,7 +17,6 @@ import {
   MessageCircleQuestion,
   Paperclip,
   Pencil,
-  QrCode,
   Sparkles,
   Upload,
   Video,
@@ -29,6 +28,7 @@ import { SCHOOL_SUBJECTS } from "@/lib/erp-seed";
 import { useErp } from "@/lib/erp-store";
 import { readFileAsDataOrBlobUrl } from "@/lib/file-utils";
 import type { StudentProfile } from "@/lib/erp-types";
+import { RealQrCode, buildStudentIdQrPayload } from "./RealQrCode";
 import { SchoolCrest } from "./SchoolCrest";
 import { StudentAssignmentsView } from "./StudentAssignmentsView";
 import { StudentFeedbackView } from "./StudentFeedbackView";
@@ -330,9 +330,18 @@ export function StudentMoreServices({
               <div><span className="text-muted-foreground">Blood:</span> <span className="font-bold text-destructive">{student.bloodGroup}</span></div>
               <div className="col-span-2"><span className="text-muted-foreground">Parent:</span> <span className="font-bold">{student.parentName} ({student.parentPhone})</span></div>
             </div>
-            <div className="flex items-center justify-center gap-2 rounded-xl border border-dashed border-border py-3 text-xs text-muted-foreground">
-              <QrCode className="h-8 w-8 text-primary" />
-              <span>Verified QR • {school.code}-{student.admissionNo}</span>
+            <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-border bg-secondary/30 px-4 py-4">
+              <div className="rounded-xl border border-border bg-white p-2 shadow-xs">
+                <RealQrCode
+                  value={buildStudentIdQrPayload(school, student)}
+                  size={156}
+                  label={`Scannable QR code for ${student.name} (${school.code}-${student.admissionNo})`}
+                />
+              </div>
+              <div className="text-center">
+                <p className="text-xs font-semibold text-foreground">Verified QR • {school.code}-{student.admissionNo}</p>
+                <p className="text-[11px] text-muted-foreground">Scan with any camera or QR scanner to verify student details</p>
+              </div>
             </div>
           </div>
         </div>
