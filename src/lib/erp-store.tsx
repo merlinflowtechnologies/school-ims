@@ -844,12 +844,26 @@ export function ErpProvider({
 
   const serverVersionRef = useRef<number>(0);
   const resetEpochRef = useRef<number>(0);
+  const activeRoleRef = useRef<UserRole | null>(baseState.session?.role ?? null);
   const lastSyncedSnapshotRef = useRef<SharedErpSnapshot>(extractSharedSnapshot(baseState));
   const lastSyncedSharedJsonRef = useRef<string>(
     stableStringify(extractSharedSnapshot(baseState)),
   );
   const pushInFlightRef = useRef<boolean>(false);
   const queuedPushRef = useRef<{ json: string; data: SharedErpSnapshot } | null>(null);
+
+  useEffect(() => {
+    activeRoleRef.current = state.session?.role ?? null;
+  }, [state.session]);
+
+  const assertAdminProvisioning = useCallback(() => {
+    const activeRole = activeRoleRef.current ?? state.session?.role ?? null;
+    if (activeRole !== "admin") {
+      throw new Error(
+        "Strict policy: only School Admin can create or add Student and Faculty profiles.",
+      );
+    }
+  }, [state.session?.role]);
 
   const viewMode: ViewMode = viewport === "desktop" ? "desktop" : "mobile";
 
@@ -974,6 +988,7 @@ export function ErpProvider({
             })),
           })),
         };
+        activeRoleRef.current = localLoaded.session?.role ?? null;
         setState(localLoaded);
       }
       const savedViewport = window.localStorage.getItem(VIEWPORT_KEY);
@@ -1212,7 +1227,20 @@ export function ErpProvider({
   const login = (schoolCode: string, role: UserRole) => {
     const matched = findSchoolByCode(schoolCode) ?? SCHOOL_TENANTS[0]!;
     const resolvedRole = isPortalRoleEnabled(role) ? role : normalizeActivePortalRole(role);
+    activeRoleRef.current = resolvedRole;
     setState((prev) => {
+      if (resolvedRole === "admin") {
+        return {
+          ...prev,
+          session: {
+            schoolCode: matched.code,
+            role: "admin",
+            userId: "ADM-1",
+            userName: "School Admin",
+            activeChildId: prev.students[0]?.id ?? "",
+          },
+        };
+      }
       if (resolvedRole === "faculty") {
         const teacher =
           prev.staff.find((s) => s.empId === prev.facultyProfile.empId) ?? prev.staff[0] ?? null;
@@ -1250,7 +1278,20 @@ export function ErpProvider({
     profileId: string;
   }) => {
     const matched = findSchoolByCode(input.schoolCode) ?? SCHOOL_TENANTS[0]!;
+    activeRoleRef.current = input.role;
     setState((prev) => {
+      if (input.role === "admin") {
+        return {
+          ...prev,
+          session: {
+            schoolCode: matched.code,
+            role: "admin",
+            userId: "ADM-1",
+            userName: "School Admin",
+            activeChildId: prev.students[0]?.id ?? "",
+          },
+        };
+      }
       if (input.role === "faculty") {
         const teacher =
           prev.staff.find((s) => s.id === input.profileId || s.empId === input.profileId) ??
@@ -1301,6 +1342,7 @@ export function ErpProvider({
     email?: string;
     feePending?: number;
   }): StudentProfile => {
+    assertAdminProvisioning();
     const cleanName = input.name.trim();
     const nextRoll =
       input.rollNo && input.rollNo > 0
@@ -1348,6 +1390,7 @@ export function ErpProvider({
     phone?: string;
     email?: string;
   }): StaffMember => {
+    assertAdminProvisioning();
     const cleanName = input.name.trim();
     const subjects =
       input.teachingSubjects.length > 0 ? input.teachingSubjects : ["Mathematics"];
@@ -1387,6 +1430,7 @@ export function ErpProvider({
   };
 
   const clearAllData = () => {
+    activeRoleRef.current = null;
     const emptySnapshot = extractSharedSnapshot(DEFAULT_STATE);
     const emptyJson = stableStringify(emptySnapshot);
     lastSyncedSnapshotRef.current = emptySnapshot;
@@ -1412,7 +1456,10 @@ export function ErpProvider({
     }
   };
 
-  const logout = () => setState((prev) => ({ ...prev, session: null }));
+  const logout = () => {
+    activeRoleRef.current = null;
+    setState((prev) => ({ ...prev, session: null }));
+  };
 
   const setActiveChild = (childId: string) =>
     setState((prev) => ({
@@ -2281,17 +2328,21 @@ export function ErpProvider({
     }));
   };
 
-  const addStudent = (student: Omit<StudentProfile, "id" | "attendancePct" | "feePaid" | "status">) =>
+  const addStudent = (student: Omit<StudentProfile, "id" | "attendancePct" | "feePaid" | "status">) => {
+    assertAdminProvisioning();
     setState((prev) => ({
       ...prev,
       students: [{ ...student, id: `stu-${Date.now()}`, attendancePct: 100, feePaid: 0, status: "active" }, ...prev.students],
     }));
+  };
 
-  const addStaff = (member: Omit<StaffMember, "id" | "status">) =>
+  const addStaff = (member: Omit<StaffMember, "id" | "status">) => {
+    assertAdminProvisioning();
     setState((prev) => ({
       ...prev,
       staff: [{ ...member, id: `stf-${Date.now()}`, status: "Present" }, ...prev.staff],
     }));
+  };
 
   const addAdmission = (enquiry: Omit<AdmissionEnquiry, "id" | "date" | "stage">) =>
     setState((prev) => ({

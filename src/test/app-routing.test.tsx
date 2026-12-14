@@ -1,4 +1,4 @@
-import { act, StrictMode, type ComponentType } from "react";
+import { act, StrictMode, useState, type ComponentType } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { QueryClient } from "@tanstack/react-query";
 import { createRouter, rootRouteId } from "@tanstack/react-router";
@@ -81,7 +81,7 @@ describe("App routing & fresh Student-Teacher workflow", () => {
   it("matches /, /student, and /faculty in routeTree without falling back to not found", () => {
     const router = createRouter({ routeTree, context: { queryClient: new QueryClient() } });
 
-    for (const path of ["/", "/student", "/faculty"]) {
+    for (const path of ["/", "/student", "/faculty", "/admin"]) {
       const matches = router.matchRoutes(path);
       expect(matches.at(-1)?.routeId).not.toBe(rootRouteId);
     }
@@ -99,18 +99,18 @@ describe("App routing & fresh Student-Teacher workflow", () => {
     expect(DEFAULT_STATE.notifications).toEqual([]);
   });
 
-  it("restricts active portal routing helpers strictly to Student and Teacher (Faculty)", () => {
-    expect(ENABLED_PORTAL_ROLES).toEqual(["student", "faculty"]);
+  it("enforces active portal routing helpers across Student, Teacher (Faculty), and Admin", () => {
+    expect(ENABLED_PORTAL_ROLES).toEqual(["student", "faculty", "admin"]);
     expect(isPortalRoleEnabled("student")).toBe(true);
     expect(isPortalRoleEnabled("faculty")).toBe(true);
-    expect(isPortalRoleEnabled("admin")).toBe(false);
-    expect(normalizeActivePortalRole("admin")).toBe("student");
+    expect(isPortalRoleEnabled("admin")).toBe(true);
+    expect(normalizeActivePortalRole("admin")).toBe("admin");
     expect(getPortalRouteForRole("student")).toBe("/student");
     expect(getPortalRouteForRole("faculty")).toBe("/faculty");
-    expect(getPortalRouteForRole("admin")).toBe("/student");
+    expect(getPortalRouteForRole("admin")).toBe("/admin");
   });
 
-  it("lets users create fresh Student & Teacher profiles on Login and routes to /student and /faculty", () => {
+  it("removes self profile creation from Login and enforces Admin-only Student/Faculty creation", () => {
     vi.useFakeTimers();
 
     act(() => {
@@ -127,58 +127,215 @@ describe("App routing & fresh Student-Teacher workflow", () => {
 
     expect(container.textContent).toContain("Student");
     expect(container.textContent).toContain("Teacher");
-    expect(container.textContent).not.toContain("School Admin");
-    expect(container.textContent).toContain("Create Fresh Student Profile");
+    expect(container.textContent).toContain("Admin");
+    expect(container.textContent).not.toContain("New Profile");
+    expect(container.textContent).not.toContain("Create Fresh Student Profile");
+    expect(container.textContent).toContain("only School Admin can add or create Student accounts");
+    expect(container.querySelector("#new-student-name")).toBeNull();
 
-    // 1. Create fresh Student profile & sign in -> /student
-    const studentNameInput = container.querySelector("#new-student-name") as HTMLInputElement;
-    act(() => {
-      setInputValue(studentNameInput, "Rahul Kumar");
-    });
-    const studentSubmit = Array.from(container.querySelectorAll("button")).find((b) =>
-      b.textContent?.includes("Create Student & Sign In"),
+    // Attempting Student login before Admin adds profiles fails with strict policy message
+    const signInBtn = Array.from(container.querySelectorAll("button")).find((b) =>
+      b.textContent?.includes("Sign In"),
     ) as HTMLButtonElement;
     act(() => {
-      studentSubmit.click();
+      signInBtn.click();
     });
-    expect(mockNavigate).toHaveBeenCalledWith({ to: "/student" });
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("Strict policy: ask School Admin");
 
-    // 2. Switch portal card to Teacher, create fresh Teacher profile & sign in -> /faculty
-    mockNavigate.mockReset();
-    const teacherBtn = Array.from(container.querySelectorAll("button")).find(
-      (b) => b.textContent?.trim() === "Teacher",
+    // Switching to Admin signs into /admin cleanly
+    const adminBtn = Array.from(container.querySelectorAll("button")).find(
+      (b) => b.textContent?.trim() === "Admin",
     ) as HTMLButtonElement;
     act(() => {
-      teacherBtn.click();
+      adminBtn.click();
     });
-    expect(container.textContent).toContain("Create Fresh Teacher Profile");
-
-    const teacherNameInput = container.querySelector("#new-teacher-name") as HTMLInputElement;
     act(() => {
-      setInputValue(teacherNameInput, "Priya Sharma");
+      signInBtn.click();
     });
-    const teacherSubmit = Array.from(container.querySelectorAll("button")).find((b) =>
-      b.textContent?.includes("Create Teacher & Sign In"),
-    ) as HTMLButtonElement;
-    act(() => {
-      teacherSubmit.click();
-    });
-    expect(mockNavigate).toHaveBeenCalledWith({ to: "/faculty" });
+    expect(mockNavigate).toHaveBeenCalledWith({ to: "/admin" });
   });
 
-  it("routes live Leave Request from fresh Student to fresh Teacher for Approval", () => {
+  it("blocks Student/Teacher/unauthenticated profile creation and permits Admin portal provisioning", () => {
+    function PolicyGuardHarness() {
+      const [policyErr, setPolicyErr] = useState("");
+      const {
+        students,
+        staff,
+        login,
+        loginWithProfile,
+        logout,
+        createStudentProfile,
+        createTeacherProfile,
+      } = useErp();
+
+      return (
+        <div>
+          <span data-testid="counts">
+            {students.length}|{staff.length}
+          </span>
+          <span data-testid="policy-err">{policyErr}</span>
+          <button
+            type="button"
+            data-testid="unauth-stu"
+            onClick={() => {
+              try {
+                createStudentProfile({ name: "Unauthorized", className: "Class X - A" });
+              } catch (err) {
+                setPolicyErr(err instanceof Error ? err.message : String(err));
+              }
+            }}
+          >
+            Unauth Stu
+          </button>
+          <button
+            type="button"
+            data-testid="admin-provision"
+            onClick={() => {
+              setPolicyErr("");
+              login("MERLIN01", "admin");
+              const stu = createStudentProfile({ name: "Rahul Kumar", className: "Class X - A", rollNo: 1 });
+              createTeacherProfile({
+                name: "Priya Sharma",
+                teachingSubjects: ["Mathematics"],
+                isClassTeacher: true,
+                classTeacherOf: "Class X - A",
+              });
+              loginWithProfile({ schoolCode: "MERLIN01", role: "student", profileId: stu.id });
+            }}
+          >
+            Provision
+          </button>
+          <button
+            type="button"
+            data-testid="student-create-fac"
+            onClick={() => {
+              try {
+                createTeacherProfile({
+                  name: "Bad Teacher",
+                  teachingSubjects: ["Mathematics"],
+                  isClassTeacher: false,
+                });
+              } catch (err) {
+                setPolicyErr(err instanceof Error ? err.message : String(err));
+              }
+            }}
+          >
+            Stu Fac
+          </button>
+          <button type="button" data-testid="do-logout" onClick={logout}>
+            Logout
+          </button>
+        </div>
+      );
+    }
+
+    act(() => {
+      root.render(
+        <ErpProvider>
+          <PolicyGuardHarness />
+        </ErpProvider>,
+      );
+    });
+
+    act(() => {
+      (container.querySelector('[data-testid="unauth-stu"]') as HTMLButtonElement).click();
+    });
+    expect(container.querySelector('[data-testid="policy-err"]')?.textContent).toContain(
+      "Strict policy: only School Admin",
+    );
+    expect(container.querySelector('[data-testid="counts"]')?.textContent).toBe("0|0");
+
+    act(() => {
+      (container.querySelector('[data-testid="admin-provision"]') as HTMLButtonElement).click();
+    });
+    expect(container.querySelector('[data-testid="counts"]')?.textContent).toBe("1|1");
+
+    // Logged in as Student -> creating Faculty throws strict policy error
+    act(() => {
+      (container.querySelector('[data-testid="student-create-fac"]') as HTMLButtonElement).click();
+    });
+    expect(container.querySelector('[data-testid="policy-err"]')?.textContent).toContain(
+      "Strict policy: only School Admin",
+    );
+    expect(container.querySelector('[data-testid="counts"]')?.textContent).toBe("1|1");
+
+    // AdminPortal UI creates Student & Faculty directly when signed in as Admin
+    window.localStorage.clear();
+    const adminInitial = {
+      ...DEFAULT_STATE,
+      session: {
+        schoolCode: "MERLIN01",
+        role: "admin" as const,
+        userId: "ADM-1",
+        userName: "School Admin",
+        activeChildId: "",
+      },
+    };
+    act(() => {
+      root.render(
+        <ErpProvider key="admin-guard" initialData={adminInitial}>
+          <AdminPortalGuard />
+        </ErpProvider>,
+      );
+    });
+
+    const facTab = Array.from(container.querySelectorAll("button")).find((b) =>
+      b.textContent?.includes("Faculty & HR"),
+    ) as HTMLButtonElement;
+    act(() => {
+      facTab.click();
+    });
+    const facInput = container.querySelector(
+      'input[aria-label="New faculty full name"]',
+    ) as HTMLInputElement;
+    act(() => {
+      setInputValue(facInput, "Aravind Rao");
+    });
+    const addFacBtn = Array.from(container.querySelectorAll("button")).find((b) =>
+      b.textContent?.includes("Add Faculty"),
+    ) as HTMLButtonElement;
+    act(() => {
+      addFacBtn.click();
+    });
+    expect(container.textContent).toContain("Aravind Rao");
+
+    const stuTab = Array.from(container.querySelectorAll("button")).find((b) =>
+      b.textContent?.includes("Students"),
+    ) as HTMLButtonElement;
+    act(() => {
+      stuTab.click();
+    });
+    const stuInput = container.querySelector(
+      'input[aria-label="New student full name"]',
+    ) as HTMLInputElement;
+    act(() => {
+      setInputValue(stuInput, "Sneha Nair");
+    });
+    const addStuBtn = Array.from(container.querySelectorAll("button")).find((b) =>
+      b.textContent?.includes("Add Student"),
+    ) as HTMLButtonElement;
+    act(() => {
+      addStuBtn.click();
+    });
+    expect(container.textContent).toContain("Sneha Nair");
+  });
+
+  it("routes live Leave Request from Admin-created Student to Admin-created Teacher for Approval", () => {
     function FreshWorkflowHarness() {
       const {
         students,
         leaves,
         notifications,
         session,
+        login,
         createStudentProfile,
         createTeacherProfile,
         loginWithProfile,
       } = useErp();
 
       const setupProfiles = () => {
+        login("MERLIN01", "admin");
         const stu = createStudentProfile({ name: "Rahul Kumar", className: "Class X - A", rollNo: 1 });
         createTeacherProfile({
           name: "Priya Sharma",
@@ -415,6 +572,7 @@ describe("App routing & fresh Student-Teacher workflow", () => {
         assignments,
         assignmentSubmissions,
         notifications,
+        login,
         createStudentProfile,
         createTeacherProfile,
         loginWithProfile,
@@ -432,6 +590,7 @@ describe("App routing & fresh Student-Teacher workflow", () => {
             type="button"
             data-testid="init-flow"
             onClick={() => {
+              login("MERLIN01", "admin");
               const stu = createStudentProfile({ name: "Rithish", className: "Class X - A", rollNo: 7 });
               createTeacherProfile({
                 name: "Priya",

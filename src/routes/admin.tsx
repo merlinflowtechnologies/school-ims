@@ -58,14 +58,16 @@ function AdminPortalGuard() {
   const navigate = useNavigate();
 
   useEffect(() => {
-    if (!hydrated || isPortalRoleEnabled("admin")) return;
-    navigate({
-      to: session && isPortalRoleEnabled(session.role) ? getPortalRouteForRole(session.role) : "/",
-      replace: true,
-    });
+    if (!hydrated) return;
+    if (!session || session.role !== "admin" || !isPortalRoleEnabled("admin")) {
+      navigate({
+        to: session && isPortalRoleEnabled(session.role) ? getPortalRouteForRole(session.role) : "/",
+        replace: true,
+      });
+    }
   }, [hydrated, session, navigate]);
 
-  if (!isPortalRoleEnabled("admin")) {
+  if (!session || session.role !== "admin" || !isPortalRoleEnabled("admin")) {
     return null;
   }
 
@@ -105,7 +107,8 @@ function AdminPortal() {
     leaves,
     resolveAttendanceEditRequest,
     updateStaffRoleAccess,
-    addStudent,
+    createStudentProfile,
+    createTeacherProfile,
     addAdmission,
     advanceAdmissionStage,
   } = useErp();
@@ -113,6 +116,13 @@ function AdminPortal() {
   const [query, setQuery] = useState("");
   const [newStuName, setNewStuName] = useState("");
   const [newStuClass, setNewStuClass] = useState("Class X - A");
+  const [newStuRoll, setNewStuRoll] = useState("");
+  const [newStuPhone, setNewStuPhone] = useState("");
+  const [newTeacherName, setNewTeacherName] = useState("");
+  const [newTeacherSubject, setNewTeacherSubject] = useState<string>(ALL_ACADEMIC_SUBJECTS[0] ?? "Mathematics");
+  const [newTeacherIsCt, setNewTeacherIsCt] = useState(true);
+  const [newTeacherClass, setNewTeacherClass] = useState("Class X - A");
+  const [newTeacherPhone, setNewTeacherPhone] = useState("");
   const [newEnqName, setNewEnqName] = useState("");
   const [newEnqParent, setNewEnqParent] = useState("");
 
@@ -160,20 +170,39 @@ function AdminPortal() {
 
   const handleAddStudent = (e: FormEvent) => {
     e.preventDefault();
-    if (!newStuName.trim()) return;
-    addStudent({
-      admissionNo: `A${1030 + students.length}`,
+    if (newStuName.trim().length < 2) {
+      toast.error("Please enter the Student's full name");
+      return;
+    }
+    const parsedRoll = Number(newStuRoll);
+    const created = createStudentProfile({
       name: newStuName.trim(),
-      className: newStuClass,
-      rollNo: students.length + 1,
-      parentName: "Parent Guardian",
-      parentPhone: "+91 98000 12345",
-      bloodGroup: "O+",
-      busRouteId: "bus-1",
-      feePending: 50000,
+      className: newStuClass.trim() || "Class X - A",
+      ...(Number.isFinite(parsedRoll) && parsedRoll > 0 ? { rollNo: parsedRoll } : {}),
+      ...(newStuPhone.trim() ? { parentPhone: newStuPhone.trim() } : {}),
     });
     setNewStuName("");
-    toast.success("New student enrolled!");
+    setNewStuRoll("");
+    setNewStuPhone("");
+    toast.success(`Enrolled student ${created.name} (${created.className})`);
+  };
+
+  const handleAddFaculty = (e: FormEvent) => {
+    e.preventDefault();
+    if (newTeacherName.trim().length < 2) {
+      toast.error("Please enter the Faculty member's full name");
+      return;
+    }
+    const created = createTeacherProfile({
+      name: newTeacherName.trim(),
+      teachingSubjects: [newTeacherSubject],
+      isClassTeacher: newTeacherIsCt,
+      ...(newTeacherIsCt ? { classTeacherOf: newTeacherClass } : {}),
+      ...(newTeacherPhone.trim() ? { phone: newTeacherPhone.trim() } : {}),
+    });
+    setNewTeacherName("");
+    setNewTeacherPhone("");
+    toast.success(`Added faculty ${created.name} (${created.subject})`);
   };
 
   const handleAddEnquiry = (e: FormEvent) => {
@@ -311,11 +340,46 @@ function AdminPortal() {
               <Input aria-label="Search students" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search student or ID..." className="pl-9" />
             </div>
           </div>
-          <form onSubmit={handleAddStudent} className="flex flex-wrap gap-2 rounded-2xl border border-border bg-surface p-4">
-            <Input aria-label="New student full name" value={newStuName} onChange={(e) => setNewStuName(e.target.value)} placeholder="New student full name" className="flex-1 min-w-[180px]" required />
-            <Input aria-label="New student class" value={newStuClass} onChange={(e) => setNewStuClass(e.target.value)} placeholder="Class" className="w-36" />
-            <Button type="submit"><UserPlus className="mr-1.5 h-4 w-4" /> Add Student</Button>
+          <form onSubmit={handleAddStudent} className="rounded-2xl border border-border bg-surface p-4 space-y-2.5">
+            <p className="text-xs font-bold text-foreground">Create &amp; Enroll New Student (Admin Only)</p>
+            <div className="flex flex-wrap gap-2">
+              <Input
+                aria-label="New student full name"
+                value={newStuName}
+                onChange={(e) => setNewStuName(e.target.value)}
+                placeholder="New student full name"
+                className="flex-1 min-w-[180px]"
+                required
+              />
+              <Input
+                aria-label="New student class"
+                value={newStuClass}
+                onChange={(e) => setNewStuClass(e.target.value)}
+                placeholder="Class X - A"
+                className="w-36"
+              />
+              <Input
+                aria-label="New student roll number"
+                type="number"
+                min={1}
+                value={newStuRoll}
+                onChange={(e) => setNewStuRoll(e.target.value)}
+                placeholder="Roll No"
+                className="w-24"
+              />
+              <Input
+                aria-label="New student parent phone"
+                value={newStuPhone}
+                onChange={(e) => setNewStuPhone(e.target.value)}
+                placeholder="Parent Phone"
+                className="w-36"
+              />
+              <Button type="submit">
+                <UserPlus className="mr-1.5 h-4 w-4" /> Add Student
+              </Button>
+            </div>
           </form>
+
           <div className="grid gap-3 md:grid-cols-2">
             {filteredStudents.map((s) => (
               <div key={s.id} className="flex items-center justify-between rounded-2xl border border-border bg-surface p-4">
@@ -341,6 +405,64 @@ function AdminPortal() {
               <Input aria-label="Search staff" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search faculty or subject..." className="pl-9" />
             </div>
           </div>
+          <form onSubmit={handleAddFaculty} className="rounded-2xl border border-border bg-surface p-4 space-y-2.5">
+            <p className="text-xs font-bold text-foreground">Create &amp; Provision New Faculty (Admin Only)</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <Input
+                aria-label="New faculty full name"
+                value={newTeacherName}
+                onChange={(e) => setNewTeacherName(e.target.value)}
+                placeholder="Teacher full name (e.g. Priya Sharma)"
+                className="flex-1 min-w-[180px]"
+                required
+              />
+              <select
+                aria-label="New faculty subject"
+                value={newTeacherSubject}
+                onChange={(e) => setNewTeacherSubject(e.target.value)}
+                className="h-10 rounded-md border border-input bg-background px-2.5 text-xs font-semibold"
+              >
+                {ALL_ACADEMIC_SUBJECTS.map((sub) => (
+                  <option key={sub} value={sub}>
+                    {sub}
+                  </option>
+                ))}
+              </select>
+              <Input
+                aria-label="New faculty phone"
+                value={newTeacherPhone}
+                onChange={(e) => setNewTeacherPhone(e.target.value)}
+                placeholder="Phone (optional)"
+                className="w-36"
+              />
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <label className="flex items-center gap-2 text-xs font-semibold text-foreground cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={newTeacherIsCt}
+                    onChange={(e) => setNewTeacherIsCt(e.target.checked)}
+                    className="h-4 w-4 rounded border-border accent-primary"
+                  />
+                  Assign as Class Teacher
+                </label>
+                {newTeacherIsCt && (
+                  <Input
+                    aria-label="New faculty assigned class"
+                    value={newTeacherClass}
+                    onChange={(e) => setNewTeacherClass(e.target.value)}
+                    placeholder="Class X - A"
+                    className="h-9 w-36 text-xs"
+                  />
+                )}
+              </div>
+              <Button type="submit">
+                <UserPlus className="mr-1.5 h-4 w-4" /> Add Faculty
+              </Button>
+            </div>
+          </form>
+
           <div className="grid gap-3 md:grid-cols-2">
             {filteredStaff.map((m) => {
               const isTeaching = m.category === "Teaching";
@@ -485,6 +607,7 @@ function AdminPortal() {
             <Input aria-label="Applicant parent name" value={newEnqParent} onChange={(e) => setNewEnqParent(e.target.value)} placeholder="Parent name" className="flex-1 min-w-[160px]" required />
             <Button type="submit"><Plus className="mr-1.5 h-4 w-4" /> New Enquiry</Button>
           </form>
+
           <div className="grid gap-3 md:grid-cols-2">
             {admissions.map((a) => (
               <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-surface p-4">
